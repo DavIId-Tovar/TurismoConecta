@@ -267,8 +267,21 @@ namespace TurismoConecta.api.Services
                 resultado.Tramos.Add(tramo);
             }
 
-            // Con clave de OpenRouteService: km, minutos y dibujo por la carretera real
-            await AplicarCarreteraRealAsync(resultado, porId, ct);
+            // "Estoy aquí": tramo estimado desde la ubicación del usuario hasta la primera parada del mapa
+            var origen = desde is (double dLat, double dLng)
+                ? new Candidato(0, "Tu ubicación", null, null, new Dictionary<int, string>(), null, 0, dLat, dLng)
+                : null;
+            var primera = resultado.Tramos
+                .Select(t => porId.GetValueOrDefault(t.IdMunicipio))
+                .FirstOrDefault(m => m is not null && m.TieneUbicacion);
+
+            if (origen is not null && primera is not null)
+                (resultado.KmDesdeUbicacion, resultado.MinutosDesdeUbicacion) = EstimarTramo(DistanciaKm(origen, primera));
+            else
+                origen = null;
+
+            // Con clave de OpenRouteService: km, minutos y dibujo por la carretera real (desde el usuario si dio su ubicación)
+            await AplicarCarreteraRealAsync(resultado, porId, ct, origen);
 
             resultado.KmTotal = resultado.Tramos.Sum(t => t.KmDesdeAnterior ?? 0);
             resultado.MinutosTotal = resultado.Tramos.Sum(t => t.MinutosDesdeAnterior ?? 0);
@@ -279,7 +292,8 @@ namespace TurismoConecta.api.Services
         /// Reemplaza la estimación por la ruta real de OpenRouteService (solo las paradas con ubicación).
         /// Si no hay clave o el servicio falla, la estimación se queda tal cual.
         /// </summary>
-        private async Task AplicarCarreteraRealAsync(RutaEstimadaDto resultado, Dictionary<int, Candidato> porId, CancellationToken ct)
+        private async Task AplicarCarreteraRealAsync(
+            RutaEstimadaDto resultado, Dictionary<int, Candidato> porId, CancellationToken ct, Candidato? origen = null)
         {
             var enMapa = resultado.Tramos
                 .Where(t => porId.TryGetValue(t.IdMunicipio, out var m) && m.TieneUbicacion)
@@ -289,13 +303,28 @@ namespace TurismoConecta.api.Services
                 .Select(t => (Lat: porId[t.IdMunicipio].Latitud!.Value, Lng: porId[t.IdMunicipio].Longitud!.Value))
                 .ToList();
 
-            var trazado = await _carretera.CalcularAsync(puntos, ct);
-            if (trazado is null) return;
+            // Con ubicación del usuario, la consulta arranca ahí: el primer tramo es "tu ubicación → parada 1"
+            var desplazamiento = 0;
+            if (origen is not null)
+            {
+                puntos.Insert(0, (origen.Latitud!.Value, origen.Longitud!.Value));
+                desplazamiento = 1;
+            }
 
-            // El tramo i de OpenRouteService va de la parada i a la i+1
+            var trazado = await _carretera.CalcularAsync(puntos, ct);
+            if (trazado is null || trazado.Tramos.Count < puntos.Count - 1) return;
+
+            if (origen is not null)
+            {
+                var (metrosOrigen, segundosOrigen) = trazado.Tramos[0];
+                resultado.KmDesdeUbicacion = (int)Math.Round(metrosOrigen / 1000);
+                resultado.MinutosDesdeUbicacion = Math.Max(1, (int)Math.Round(segundosOrigen / 60));
+            }
+
+            // El tramo i (sin contar el del origen) va de la parada i a la i+1
             for (var i = 1; i < enMapa.Count; i++)
             {
-                var (metros, segundos) = trazado.Tramos[i - 1];
+                var (metros, segundos) = trazado.Tramos[i - 1 + desplazamiento];
                 enMapa[i].KmDesdeAnterior = (int)Math.Round(metros / 1000);
                 enMapa[i].MinutosDesdeAnterior = Math.Max(1, (int)Math.Round(segundos / 60));
             }

@@ -51,7 +51,8 @@ namespace TurismoConecta.web.Client.Services
             try
             {
                 var url = $"api/recomendaciones/ruta?ids={string.Join(",", idsEnOrden)}&optimizar={(optimizar ? "true" : "false")}";
-                if (optimizar && desde is (double lat, double lng))
+                // Con "desde" el API dibuja también el tramo desde la ubicación; solo reordena si optimizar = true
+                if (desde is (double lat, double lng))
                     url += string.Create(System.Globalization.CultureInfo.InvariantCulture, $"&desdeLat={lat:0.######}&desdeLng={lng:0.######}");
 
                 return await _http.GetFromJsonAsync<RutaEstimadaDto>(url, ct);

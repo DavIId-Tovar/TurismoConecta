@@ -35,8 +35,14 @@ namespace TurismoConecta.api.DTOs.Recomendaciones
         // false = estimación en línea recta (sin clave o si el servicio falló) salen los puntos de la ruta pero no se dibuja la carretera real; 
         public bool EsCarreteraReal { get; set; }
 
-        // Dibujo de la ruta por carretera como [lat, lng] (vacío si es estimación)
+        // Dibujo de la ruta por carretera como [lat, lng] (vacío si es estimación).
+        // Si llegó "desde" (Estoy aquí), arranca en la ubicación del usuario.
         public List<double[]> Geometria { get; set; } = new();
+
+        // Tramo extra desde la ubicación del usuario hasta la primera parada con ubicación.
+        // Va aparte: no se suma a KmTotal/MinutosTotal ni a los tramos del itinerario.
+        public int? KmDesdeUbicacion { get; set; }
+        public int? MinutosDesdeUbicacion { get; set; }
     }
 
     public class TramoRutaDto

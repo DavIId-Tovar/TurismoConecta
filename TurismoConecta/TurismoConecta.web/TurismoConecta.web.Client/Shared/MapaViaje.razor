@@ -23,7 +23,7 @@
 
     <div id="@idMapa" class="mapa-viaje-lienzo"></div>
 
-    @if (ConUbicacion.Count > 1)
+    @if (ConUbicacion.Count > 1 || (miUbicacion is not null && ConUbicacion.Any()))
     {
         <p class="mapa-fuente">
             @if (trazado?.EsCarreteraReal == true)
@@ -170,15 +170,7 @@
 
     protected override async Task OnParametersSetAsync()
     {
-        // El dibujo por carretera se pide solo si cambian las paradas o su orden (el API lo guarda en caché)
-        var firmaRuta = string.Join(",", ConUbicacion.Select(p => p.IdMunicipio));
-        if (firmaRuta != firmaTrazado)
-        {
-            firmaTrazado = firmaRuta;
-            trazado = ConUbicacion.Count > 1
-                ? await RecoService.EstimarRutaAsync(ConUbicacion.Select(p => p.IdMunicipio), optimizar: false)
-                : null;
-        }
+        await ActualizarTrazadoAsync();
 
 
         // La capa de negocios solo se vuelve a pedir si cambian los municipios de la ruta
@@ -198,11 +190,31 @@
         if (jsListo) await PintarNegociosAsync();
     }
 
+    /// <summary>
+    /// Pide la ruta por carretera solo si cambian las paradas, su orden o la ubicación del usuario (el API la guarda en caché).
+    /// Con "Estoy aquí" la ruta arranca en la ubicación del usuario y llega hasta la primera parada.
+    /// </summary>
+    private async Task ActualizarTrazadoAsync()
+    {
+        var origen = miUbicacion;
+        var firmaRuta = string.Join(",", ConUbicacion.Select(p => p.IdMunicipio))
+            + (origen is (double oLat, double oLng)
+                ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"|desde:{oLat:0.####},{oLng:0.####}")
+                : "");
+        if (firmaRuta == firmaTrazado) return;
+
+        firmaTrazado = firmaRuta;
+        trazado = ConUbicacion.Count > 1 || (origen is not null && ConUbicacion.Any())
+            ? await RecoService.EstimarRutaAsync(ConUbicacion.Select(p => p.IdMunicipio), optimizar: false, desde: origen)
+            : null;
+    }
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        // Se redibuja solo si cambió algo de la ruta (orden, paradas o tramos)
+        // Se redibuja solo si cambió algo de la ruta (orden, paradas, tramos o la ubicación del usuario)
         var firma = string.Join("|", Paradas.Select(p => $"{p.IdMunicipio}:{p.Latitud}:{p.Longitud}:{p.KmDesdeAnterior}"))
-            + $"|real:{HayCarreteraReal}:{trazado?.KmTotal}"
+            + $"|real:{HayCarreteraReal}:{trazado?.KmTotal}:{trazado?.KmDesdeUbicacion}"
+            + $"|yo:{miUbicacion?.Lat:0.####},{miUbicacion?.Lng:0.####}"
             + $"|avisos:{(Avisos is null ? "" : string.Join(",", Avisos.Keys.OrderBy(k => k)))}";
 
         if (firma == firmaDibujada && !firstRender) return;
@@ -212,7 +224,9 @@
         {
             // Con OpenRouteService se dibuja la carretera real; sin ella (o si falló) JS traza la línea recta punteada
             var geometria = HayCarreteraReal && trazado!.Geometria.Count > 1 ? trazado.Geometria : null;
-            await JS.InvokeVoidAsync("mapaViaje.dibujar", idMapa, DatosParaJs(), geometria);
+            // origen: con "Estoy aquí" y sin carretera real, JS une tu ubicación con la parada 1 en línea punteada
+            var origen = miUbicacion is (double oLat, double oLng) ? new[] { oLat, oLng } : null;
+            await JS.InvokeVoidAsync("mapaViaje.dibujar", idMapa, DatosParaJs(), geometria, origen);
             jsListo = true;
             if (firstRender) await PintarNegociosAsync();
         }
@@ -300,6 +314,14 @@
             {
                 mensajeUbicacion += " Reordenamos la ruta para empezar desde donde estás.";
                 await AlUbicarme.InvokeAsync((lat, lng));
+            }
+
+            // Ruta desde tu ubicación hasta la primera parada (con el orden ya actualizado por la página)
+            await ActualizarTrazadoAsync();
+            if (trazado?.KmDesdeUbicacion is int kmIda && ConUbicacion.FirstOrDefault() is ParadaMapa primera && km >= 2)
+            {
+                var forma = HayCarreteraReal ? "por carretera" : "aprox.";
+                mensajeUbicacion += $" Hasta {primera.Nombre}, la parada 1: ~{kmIda} km · {Duracion(trazado.MinutosDesdeUbicacion ?? 0)} {forma}.";
             }
         }
         catch (JSException)

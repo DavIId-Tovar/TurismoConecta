@@ -89,8 +89,13 @@ namespace TurismoConecta.web.Client.Models
         // true = carretera real (OpenRouteService); false = estimación en línea recta
         public bool EsCarreteraReal { get; set; }
 
-        // Dibujo de la ruta por carretera como [lat, lng] (vacío si es estimación)
+        // Dibujo de la ruta por carretera como [lat, lng] (vacío si es estimación).
+        // Si se pidió "desde" (Estoy aquí), arranca en la ubicación del usuario.
         public List<double[]> Geometria { get; set; } = new();
+
+        // Tramo extra desde la ubicación del usuario hasta la primera parada (no suma a KmTotal)
+        public int? KmDesdeUbicacion { get; set; }
+        public int? MinutosDesdeUbicacion { get; set; }
     }
 
     public class TramoRutaDto
