@@ -98,7 +98,7 @@ builder.Services.AddScoped<IRecomendacionService, RecomendacionService>();
 builder.Services.AddMemoryCache();
 builder.Services.AddHttpClient<RutaCarreteraService>(cliente =>
 {
-    cliente.BaseAddress = new Uri(builder.Configuration["OpenRouteService:BaseUrl"] ?? "https://api.openrouteservice.org/");
+    cliente.BaseAddress = new Uri(builder.Configuration["OpenRouteService:BaseUrl"] ?? "https://api.heigit.org/openrouteservice/");
     cliente.Timeout = TimeSpan.FromSeconds(builder.Configuration.GetValue("OpenRouteService:SegundosEspera", 10));
 });
 builder.Services.AddSingleton<ModeloColaborativo>();
