@@ -1,0 +1,64 @@
+@inject ApiConfig Api
+
+@* Quién tiene el itinerario abierto ahora (lo llena ItinerarioEnVivoService).
+   Uno mismo no se muestra: solo los demás. *@
+
+@if (Otros.Count > 0)
+{
+    <div class="presencia" aria-live="polite">
+        <div class="presencia-avatares">
+            @foreach (var v in Otros.Take(MaxAvatares))
+            {
+                <span class="presencia-avatar" title="@v.Nombre está viendo">
+                    @if (!string.IsNullOrWhiteSpace(v.FotoUrl))
+                    {
+                        <img src="@Api.Url(v.FotoUrl)" alt="" />
+                    }
+                    else
+                    {
+                        @Iniciales(v.Nombre)
+                    }
+                </span>
+            }
+            @if (Otros.Count > MaxAvatares)
+            {
+                <span class="presencia-avatar presencia-mas">+@(Otros.Count - MaxAvatares)</span>
+            }
+        </div>
+        <span class="presencia-texto">
+            <span class="presencia-punto" aria-hidden="true"></span>
+            @Texto() @(Otros.Count == 1 ? "está viendo" : "están viendo")
+        </span>
+    </div>
+}
+
+@code {
+    private const int MaxAvatares = 4;
+
+    [Parameter] public List<ViajeroPresenteDto> Presentes { get; set; } = new();
+    [Parameter] public int? IdUsuarioActual { get; set; }
+
+    private List<ViajeroPresenteDto> Otros => Presentes.Where(p => p.IdUsuario != IdUsuarioActual).ToList();
+
+    private string Texto()
+    {
+        var nombres = Otros.Select(o => o.Nombre.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? o.Nombre).ToList();
+        return nombres.Count switch
+        {
+            1 => nombres[0],
+            2 => $"{nombres[0]} y {nombres[1]}",
+            _ => $"{nombres[0]}, {nombres[1]} y {nombres.Count - 2} más"
+        };
+    }
+
+    public static string Iniciales(string nombre)
+    {
+        var partes = nombre.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return partes.Length switch
+        {
+            0 => "?",
+            1 => partes[0][..1].ToUpperInvariant(),
+            _ => (partes[0][..1] + partes[1][..1]).ToUpperInvariant()
+        };
+    }
+}

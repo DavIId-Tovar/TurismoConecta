@@ -12,21 +12,22 @@ namespace TurismoConecta.web.Client.Services
         public VerificacionCorreoApiService(HttpClient http) => _http = http;
 
         // Lo usa la página /verificar-correo (funciona con o sin sesión)
-        public async Task<(bool Exito, string Mensaje, bool Vencido, string? Email)> VerificarAsync(string token, CancellationToken ct = default)
+        public async Task<(bool Exito, string Mensaje, bool Vencido, string? Email, int ItinerariosCompartidos)> VerificarAsync(string token, CancellationToken ct = default)
         {
             try
             {
                 var response = await _http.PostAsJsonAsync("api/auth/verificar-correo", new { Token = token }, ct);
                 var texto = await response.Content.ReadAsStringAsync(ct);
                 var (mensaje, codigo, email) = LeerMensaje(texto);
+                var compartidos = LeerEntero(texto, "itinerariosCompartidos");
 
                 return response.IsSuccessStatusCode
-                    ? (true, mensaje ?? "Tu correo quedó confirmado.", false, email)
-                    : (false, mensaje ?? "El enlace no es válido.", codigo == "expirado", null);
+                    ? (true, mensaje ?? "Tu correo quedó confirmado.", false, email, compartidos)
+                    : (false, mensaje ?? "El enlace no es válido.", codigo == "expirado", null, 0);
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
             {
-                return (false, "No se pudo conectar con el servidor.", false, null);
+                return (false, "No se pudo conectar con el servidor.", false, null, 0);
             }
         }
 
@@ -59,6 +60,20 @@ namespace TurismoConecta.web.Client.Services
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
             {
                 return (false, "No se pudo conectar con el servidor.", 0);
+            }
+        }
+
+        private static int LeerEntero(string texto, string nombre)
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(texto);
+                return doc.RootElement.ValueKind == JsonValueKind.Object
+                       && doc.RootElement.TryGetProperty(nombre, out var v) && v.TryGetInt32(out var n) ? n : 0;
+            }
+            catch (JsonException)
+            {
+                return 0;
             }
         }
 

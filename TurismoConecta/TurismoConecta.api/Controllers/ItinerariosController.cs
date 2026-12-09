@@ -5,6 +5,7 @@ using System.Security.Claims;
 using TurismoConecta.api.DTOs.Itinerarios;
 using TurismoConecta.api.Services.Interfaces;
 using TurismoConecta.api.Services.Exportacion;
+using TurismoConecta.api.Services.Colaboracion;
 
 
 namespace TurismoConecta.api.Controllers
@@ -15,11 +16,14 @@ namespace TurismoConecta.api.Controllers
     {
         private readonly IItinerarioService _service;
         private readonly IExportarItinerarioService _exportar;
+        private readonly IColaboracionItinerarioService _colaboracion;
 
-        public ItinerariosController(IItinerarioService service, IExportarItinerarioService exportar)
+        public ItinerariosController(IItinerarioService service, IExportarItinerarioService exportar,
+            IColaboracionItinerarioService colaboracion)
         {
             _service = service;
             _exportar = exportar;
+            _colaboracion = colaboracion;
         }
 
         [HttpGet]
@@ -80,14 +84,78 @@ namespace TurismoConecta.api.Controllers
         {
             if (!ModelState.IsValid) return BadRequest(ModelState);
 
-            var idUsuario = ObtenerIdUsuarioActual();
-            var (exito, error, itinerario) = await _service.ActualizarAsync(id, idUsuario, dto);
+            var r = await _service.ActualizarAsync(id, ObtenerIdUsuarioActual(), dto);
 
-            if (!exito)
-                return error!.Contains("permiso") ? Forbid() : NotFound(new { mensaje = error });
-
-            return Ok(itinerario);
+            if (r.Ok) return Ok(r.Itinerario);
+            if (r.Conflicto) return Conflict(new { mensaje = r.Error, codigo = "version" });
+            if (r.SinPermiso) return StatusCode(StatusCodes.Status403Forbidden, new { mensaje = r.Error });
+            if (r.NoEncontrado) return NotFound(new { mensaje = r.Error });
+            return BadRequest(new { mensaje = r.Error });
         }
+
+        // ═════════════ COLABORACIÓN (Módulo 8: itinerarios compartidos en vivo) ═════════════
+
+        // GET api/itinerarios/compartidos-conmigo
+        [HttpGet("compartidos-conmigo")]
+        [Authorize]
+        public async Task<IActionResult> CompartidosConmigo() =>
+            Ok(await _service.ListarCompartidosConmigoAsync(ObtenerIdUsuarioActual()));
+
+        // GET api/itinerarios/7/colaboradores  → dueño + invitados (el dueño también ve los pendientes)
+        [HttpGet("{id:int}/colaboradores")]
+        [Authorize]
+        public async Task<IActionResult> Colaboradores(int id, CancellationToken ct)
+        {
+            var (resultado, error, viajeros) = await _colaboracion.ListarAsync(id, ObtenerIdUsuarioActual(), ct);
+            return resultado == ResultadoColaboracion.Ok ? Ok(viajeros) : ARespuesta(resultado, error);
+        }
+
+        // POST api/itinerarios/7/colaboradores  { email, permiso }
+        [HttpPost("{id:int}/colaboradores")]
+        [Authorize]
+        public async Task<IActionResult> Invitar(int id, [FromBody] InvitarColaboradorDto dto, CancellationToken ct)
+        {
+            if (!ModelState.IsValid) return BadRequest(ModelState);
+            var (resultado, error, invitacion) = await _colaboracion.InvitarAsync(id, ObtenerIdUsuarioActual(), dto, ct);
+            return resultado == ResultadoColaboracion.Ok ? Ok(invitacion) : ARespuesta(resultado, error);
+        }
+
+        // PUT api/itinerarios/7/colaboradores/3  { permiso }
+        [HttpPut("{id:int}/colaboradores/{idColaborador:int}")]
+        [Authorize]
+        public async Task<IActionResult> CambiarPermiso(int id, int idColaborador, [FromBody] CambiarPermisoDto dto, CancellationToken ct)
+        {
+            if (!ModelState.IsValid) return BadRequest(ModelState);
+            var (resultado, error) = await _colaboracion.CambiarPermisoAsync(id, idColaborador, ObtenerIdUsuarioActual(), dto.Permiso, ct);
+            return ARespuesta(resultado, error);
+        }
+
+        // DELETE api/itinerarios/7/colaboradores/3  → el dueño quita a alguien o cancela una invitación
+        [HttpDelete("{id:int}/colaboradores/{idColaborador:int}")]
+        [Authorize]
+        public async Task<IActionResult> Quitar(int id, int idColaborador, CancellationToken ct)
+        {
+            var (resultado, error) = await _colaboracion.QuitarAsync(id, idColaborador, ObtenerIdUsuarioActual(), ct);
+            return ARespuesta(resultado, error);
+        }
+
+        // DELETE api/itinerarios/7/colaboradores/yo  → un invitado sale del itinerario
+        [HttpDelete("{id:int}/colaboradores/yo")]
+        [Authorize]
+        public async Task<IActionResult> Salir(int id, CancellationToken ct)
+        {
+            var (resultado, error) = await _colaboracion.SalirAsync(id, ObtenerIdUsuarioActual(), ct);
+            return ARespuesta(resultado, error);
+        }
+
+        private IActionResult ARespuesta(ResultadoColaboracion resultado, string? error) => resultado switch
+        {
+            ResultadoColaboracion.Ok => NoContent(),
+            ResultadoColaboracion.NoEncontrado => NotFound(new { mensaje = error }),
+            ResultadoColaboracion.SinPermiso => StatusCode(StatusCodes.Status403Forbidden, new { mensaje = error }),
+            ResultadoColaboracion.Conflicto => Conflict(new { mensaje = error }),
+            _ => BadRequest(new { mensaje = error })
+        };
 
 
         [HttpPost("{id:int}/compartir")]

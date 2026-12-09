@@ -7,6 +7,8 @@
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 @inject AuthenticationStateProvider AuthStateProvider
+@inject ItinerarioEnVivoService EnVivo
+@implements IAsyncDisposable
 
 <HeadContent>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -144,8 +146,8 @@
         <div class="detalle-container">
             <div class="estado-error-box">
                 <span>😞</span>
-                <h3>No encontramos este itinerario</h3>
-                <p>Puede que haya sido eliminado o que el enlace sea incorrecto.</p>
+                <h3>@(motivoSinItinerario is null ? "No encontramos este itinerario" : "Este itinerario ya no está disponible")</h3>
+                <p>@(motivoSinItinerario ?? "Puede que haya sido eliminado o que el enlace sea incorrecto.")</p>
                 <button class="btn-volver" @onclick="Volver">
                     ← Volver a mis itinerarios
                 </button>
@@ -198,9 +200,36 @@
                     {
                         <span class="badge-publico-hero">✦ Público</span>
                     }
+                    @if (!itinerario.EsDueno)
+                    {
+                        <span class="badge-colaboracion-hero">
+                            <i class="ph ph-users-three" aria-hidden="true"></i>
+                            Organiza @itinerario.NombreDueno · @PermisosItinerario.Texto(itinerario.MiPermiso).ToLowerInvariant()
+                        </span>
+                    }
+                </div>
+
+                <div class="detalle-hero-acciones">
+                    @if (itinerario.PuedeEditar)
+                    {
+                        <a href="/itinerarios/@itinerario.IdItinerario/editar" class="btn-editar-hero">
+                            <i class="ph ph-pencil-simple" aria-hidden="true"></i> Editar itinerario
+                        </a>
+                    }
+                    <PresenciaItinerario Presentes="presentes" IdUsuarioActual="idUsuarioActual" />
                 </div>
             </div>
         </div>
+
+        @* Cambio de otra persona recibido en vivo *@
+        @if (avisoEnVivo is not null)
+        {
+            <div class="aviso-en-vivo" role="status">
+                <i class="ph-fill ph-lightning" aria-hidden="true"></i>
+                <span>@avisoEnVivo</span>
+                <button type="button" @onclick="() => avisoEnVivo = null" aria-label="Cerrar aviso">✕</button>
+            </div>
+        }
 
         <div class="detalle-container">
             @* AVISOS EN LA RUTA (alertas municipales): no pinta nada si no hay *@
@@ -347,9 +376,21 @@
                                             TieneFechas="ExportarItinerario.CalcularTieneFechas(itinerario)" />
                     </div>
 
+                    @* VIAJEROS (Módulo 8): invitar, permisos y salir *@
                     <div class="seccion-card">
                         <div class="seccion-titulo-wrap">
                             <span class="seccion-num">@(!string.IsNullOrWhiteSpace(itinerario.Observaciones) ? "04" : "03")</span>
+                            <h2 class="seccion-titulo">Viajeros</h2>
+                        </div>
+                        <PanelViajeros @ref="panelViajeros" IdItinerario="itinerario.IdItinerario"
+                                       IdUsuarioActual="idUsuarioActual" AlSalir="AlSalirDelItinerario" />
+                    </div>
+
+                    @if (itinerario.EsDueno)
+                    {
+                    <div class="seccion-card">
+                        <div class="seccion-titulo-wrap">
+                            <span class="seccion-num">@(!string.IsNullOrWhiteSpace(itinerario.Observaciones) ? "05" : "04")</span>
                             <h2 class="seccion-titulo">Visibilidad del Itinerario</h2>
                         </div>
 
@@ -425,6 +466,7 @@
                             </button>
                         }
                     </div>
+                    }
 
                     @* ACCIONES *@
                     <div class="detalle-acciones">
@@ -456,15 +498,43 @@
     private const string FotoFallback =
         "https://images.unsplash.com/photo-1506744038136-46273834b3fb?q=80&w=900&auto=format&fit=crop";
 
+    // ── En vivo (Módulo 8) ──
+    private int? idUsuarioActual;
+    private List<ViajeroPresenteDto> presentes = new();
+    private string? avisoEnVivo;
+    private string? motivoSinItinerario;
+    private PanelViajeros? panelViajeros;
+
     protected override async Task OnInitializedAsync()
     {
         cargando = true;
+
+        var estado = await AuthStateProvider.GetAuthenticationStateAsync();
+        idUsuarioActual = int.TryParse(estado.User.FindFirst(c => c.Type is "nameid" or System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var id)
+            ? id : null;
+
+        await CargarAsync();
+        cargando = false;
+
+        if (itinerario is not null)
+        {
+            EnVivo.Actualizado += AlActualizarseAsync;
+            EnVivo.PresenciaCambiada += AlCambiarPresenciaAsync;
+            EnVivo.AccesoCambiado += AlCambiarAccesoAsync;
+            EnVivo.Eliminado += AlEliminarseAsync;
+            await EnVivo.ConectarAsync(Id);
+        }
+    }
+
+    private async Task CargarAsync()
+    {
         itinerario = await ApiService.ObtenerDetalleAsync(Id);
         if (itinerario is not null) paradasMapa = ParadaMapa.DeItinerario(itinerario);
 
         if (itinerario?.Paradas != null && itinerario.Paradas.Any())
         {
-            var idsMunicipios = itinerario.Paradas.Select(p => p.IdMunicipio).Distinct().ToList();
+            var idsMunicipios = itinerario.Paradas.Select(p => p.IdMunicipio).Distinct()
+                .Where(idMun => !hotelesPorMunicipio.ContainsKey(idMun)).ToList();
             foreach (var idMun in idsMunicipios)
             {
                 var negocios = await MuniApi.ObtenerNegociosPorMunicipioAsync(idMun);
@@ -476,8 +546,61 @@
                 }
             }
         }
+    }
 
-        cargando = false;
+    // Alguien guardó: se recarga y, si fue otra persona, se avisa qué cambió
+    private async Task AlActualizarseAsync(ItinerarioActualizadoDto cambio)
+    {
+        if (itinerario is not null && cambio.Version <= itinerario.Version) return;   // ya lo tenemos
+
+        await CargarAsync();
+        if (cambio.IdUsuarioEditor != idUsuarioActual)
+            avisoEnVivo = $"{cambio.NombreEditor} {cambio.Resumen}.";
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task AlCambiarPresenciaAsync(List<ViajeroPresenteDto> lista)
+    {
+        presentes = lista;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task AlCambiarAccesoAsync(int idUsuario, string? permiso)
+    {
+        if (idUsuario == idUsuarioActual)
+        {
+            if (permiso is null)
+            {
+                itinerario = null;
+                motivoSinItinerario = "El organizador te quitó de este itinerario.";
+            }
+            else
+            {
+                await CargarAsync();   // cambió mi permiso: aparece o desaparece "Editar"
+                avisoEnVivo = $"Tu permiso ahora es: {PermisosItinerario.Texto(permiso).ToLowerInvariant()}.";
+            }
+        }
+
+        if (panelViajeros is not null) await panelViajeros.RecargarAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task AlEliminarseAsync()
+    {
+        itinerario = null;
+        motivoSinItinerario = "El organizador eliminó este itinerario.";
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private void AlSalirDelItinerario() => Nav.NavigateTo("/itinerarios?vista=compartidos");
+
+    public async ValueTask DisposeAsync()
+    {
+        EnVivo.Actualizado -= AlActualizarseAsync;
+        EnVivo.PresenciaCambiada -= AlCambiarPresenciaAsync;
+        EnVivo.AccesoCambiado -= AlCambiarAccesoAsync;
+        EnVivo.Eliminado -= AlEliminarseAsync;
+        await EnVivo.DisposeAsync();
     }
 
     private string ObtenerUrlWhatsApp(string telefono, string nombreHotel, string nombreMunicipio)

@@ -34,6 +34,13 @@
                         {
                             <p>La cuenta <strong>@email</strong> ya puede publicar reseñas.</p>
                         }
+                        @if (itinerariosCompartidos > 0)
+                        {
+                            <p>
+                                Además, ya tienes acceso a <strong>@itinerariosCompartidos itinerario@(itinerariosCompartidos != 1 ? "s" : "")</strong>
+                                que te compartieron. Los verás en <em>Mis itinerarios → Compartidos conmigo</em>.
+                            </p>
+                        }
 
                         <div class="acciones-verificacion">
                             @if (autenticado)
@@ -94,6 +101,7 @@
     private bool autenticado;
     private string? mensaje;
     private string? email;
+    private int itinerariosCompartidos;
 
     protected override async Task OnInitializedAsync()
     {
@@ -107,7 +115,7 @@
             return;
         }
 
-        (exito, mensaje, vencido, email) = await Verificacion.VerificarAsync(Token);
+        (exito, mensaje, vencido, email, itinerariosCompartidos) = await Verificacion.VerificarAsync(Token);
         verificando = false;
     }
 }

@@ -1,0 +1,245 @@
+@inject ItinerarioApiService Itinerarios
+@inject ApiConfig Api
+
+@* Viajeros del itinerario (Módulo 8): el dueño invita por correo, cambia permisos y quita;
+   los invitados ven la lista y pueden salir. *@
+
+<div class="viajeros">
+    @if (cargando)
+    {
+        <p class="viajeros-ayuda">Cargando viajeros...</p>
+    }
+    else if (datos is null)
+    {
+        <p class="viajeros-error"><i class="ph ph-warning-circle" aria-hidden="true"></i> @error</p>
+    }
+    else
+    {
+        @if (datos.PuedeGestionar)
+        {
+            <form class="viajeros-invitar" @onsubmit="Invitar" @onsubmit:preventDefault>
+                <label class="viajeros-label" for="@idCampo">Invita a tus compañeros de viaje</label>
+                <div class="viajeros-invitar-fila">
+                    <input id="@idCampo" type="email" class="viajeros-input" placeholder="correo@ejemplo.com"
+                           @bind="email" @bind:event="oninput" maxlength="200" autocomplete="email"
+                           disabled="@(invitando || LlenoElCupo)" />
+                    <select class="viajeros-select" @bind="permisoNuevo" disabled="@(invitando || LlenoElCupo)" aria-label="Permiso">
+                        <option value="@PermisosItinerario.Editor">Puede editar</option>
+                        <option value="@PermisosItinerario.Lector">Solo ver</option>
+                    </select>
+                    <button type="submit" class="viajeros-btn" disabled="@(invitando || LlenoElCupo || string.IsNullOrWhiteSpace(email))">
+                        <i class="ph ph-user-plus" aria-hidden="true"></i> @(invitando ? "Invitando..." : "Invitar")
+                    </button>
+                </div>
+                <p class="viajeros-ayuda">
+                    @if (LlenoElCupo)
+                    {
+                        <text>Llegaste al máximo de @datos.Maximo invitados.</text>
+                    }
+                    else
+                    {
+                        <text>Si el correo no tiene cuenta, le enviamos una invitación para registrarse: al confirmar su correo, verá el itinerario.</text>
+                    }
+                </p>
+            </form>
+        }
+
+        @if (!string.IsNullOrEmpty(mensaje))
+        {
+            <p class="viajeros-mensaje @(mensajeEsError ? "error" : "ok")" role="status">
+                <i class="@(mensajeEsError ? "ph ph-warning-circle" : "ph ph-check-circle")" aria-hidden="true"></i> @mensaje
+            </p>
+        }
+
+        <ul class="viajeros-lista">
+            @foreach (var v in datos.Viajeros)
+            {
+                <li class="viajero @(v.Pendiente ? "pendiente" : "")">
+                    <span class="viajero-avatar">
+                        @if (!string.IsNullOrWhiteSpace(v.FotoUrl))
+                        {
+                            <img src="@Api.Url(v.FotoUrl)" alt="" />
+                        }
+                        else if (v.Pendiente)
+                        {
+                            <i class="ph ph-envelope-simple" aria-hidden="true"></i>
+                        }
+                        else
+                        {
+                            @PresenciaItinerario.Iniciales(v.Nombre)
+                        }
+                    </span>
+
+                    <span class="viajero-datos">
+                        <span class="viajero-nombre">
+                            @v.Nombre
+                            @if (v.IdUsuario == IdUsuarioActual) { <span class="viajero-tu">(tú)</span> }
+                        </span>
+                        @if (v.Pendiente)
+                        {
+                            <span class="viajero-sub">Invitación enviada · aún no tiene cuenta confirmada</span>
+                        }
+                        else if (!string.IsNullOrEmpty(v.Email) && v.Email != v.Nombre)
+                        {
+                            <span class="viajero-sub">@v.Email</span>
+                        }
+                    </span>
+
+                    @if (datos.PuedeGestionar && v.IdColaborador is int idColaborador)
+                    {
+                        <select class="viajeros-select pequeno" value="@v.Permiso" disabled="@(ocupado == idColaborador)"
+                                @onchange="e => CambiarPermiso(v, e.Value?.ToString())" aria-label="Permiso de @v.Nombre">
+                            <option value="@PermisosItinerario.Editor">Puede editar</option>
+                            <option value="@PermisosItinerario.Lector">Solo ver</option>
+                        </select>
+                        <button type="button" class="viajero-quitar" disabled="@(ocupado == idColaborador)"
+                                title="@(v.Pendiente ? "Cancelar invitación" : "Quitar del itinerario")"
+                                aria-label="@(v.Pendiente ? "Cancelar invitación" : "Quitar a " + v.Nombre)"
+                                @onclick="() => Quitar(v)">
+                            <i class="ph ph-x" aria-hidden="true"></i>
+                        </button>
+                    }
+                    else
+                    {
+                        <span class="viajero-permiso @(v.Permiso == PermisosItinerario.Dueno ? "dueno" : "")">@PermisosItinerario.Texto(v.Permiso)</span>
+                    }
+                </li>
+            }
+        </ul>
+
+        @if (!datos.PuedeGestionar)
+        {
+            @if (confirmandoSalida)
+            {
+                <div class="viajeros-confirmar">
+                    <span>¿Salir de este itinerario? Dejarás de verlo y de recibir sus cambios.</span>
+                    <button type="button" class="viajeros-btn peligro" @onclick="Salir" disabled="@saliendo">@(saliendo ? "Saliendo..." : "Sí, salir")</button>
+                    <button type="button" class="viajeros-btn-texto" @onclick="() => confirmandoSalida = false">Cancelar</button>
+                </div>
+            }
+            else
+            {
+                <button type="button" class="viajeros-btn-texto" @onclick="() => confirmandoSalida = true">
+                    <i class="ph ph-sign-out" aria-hidden="true"></i> Salir del itinerario
+                </button>
+            }
+        }
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public int IdItinerario { get; set; }
+    [Parameter] public int? IdUsuarioActual { get; set; }
+
+    /// <summary>El invitado salió: la página lo saca de ahí.</summary>
+    [Parameter] public EventCallback AlSalir { get; set; }
+
+    private readonly string idCampo = $"invitar-{Guid.NewGuid():N}";
+    private ViajerosDto? datos;
+    private string? error;
+    private bool cargando = true;
+
+    private string email = "";
+    private string permisoNuevo = PermisosItinerario.Editor;
+    private bool invitando;
+    private string? mensaje;
+    private bool mensajeEsError;
+    private int? ocupado;
+    private bool confirmandoSalida;
+    private bool saliendo;
+
+    private bool LlenoElCupo => datos is not null && datos.Viajeros.Count(v => v.IdColaborador is not null) >= datos.Maximo;
+
+    protected override Task OnInitializedAsync() => RecargarAsync();
+
+    /// <summary>La página lo llama cuando llega un cambio de permisos por el hub.</summary>
+    public async Task RecargarAsync()
+    {
+        var (lista, err) = await Itinerarios.ListarViajerosAsync(IdItinerario);
+        datos = lista ?? datos;
+        error = err;
+        cargando = false;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task Invitar()
+    {
+        if (string.IsNullOrWhiteSpace(email)) return;
+
+        invitando = true;
+        mensaje = null;
+        var (resultado, err) = await Itinerarios.InvitarAsync(IdItinerario, email.Trim(), permisoNuevo);
+        invitando = false;
+
+        if (resultado is null)
+        {
+            Mostrar(err ?? "No se pudo enviar la invitación.", esError: true);
+            return;
+        }
+
+        email = "";
+        Mostrar(resultado.Mensaje, esError: false);
+        await RecargarAsync();
+    }
+
+    private async Task CambiarPermiso(ViajeroDto v, string? permiso)
+    {
+        if (v.IdColaborador is not int id || string.IsNullOrEmpty(permiso) || permiso == v.Permiso) return;
+
+        ocupado = id;
+        var err = await Itinerarios.CambiarPermisoAsync(IdItinerario, id, permiso);
+        ocupado = null;
+
+        if (err is null)
+        {
+            v.Permiso = permiso;
+            Mostrar($"{v.Nombre} ahora: {PermisosItinerario.Texto(permiso).ToLowerInvariant()}.", esError: false);
+        }
+        else
+        {
+            Mostrar(err, esError: true);
+            await RecargarAsync();   // el select vuelve a mostrar el permiso real
+        }
+    }
+
+    private async Task Quitar(ViajeroDto v)
+    {
+        if (v.IdColaborador is not int id) return;
+
+        ocupado = id;
+        var err = await Itinerarios.QuitarViajeroAsync(IdItinerario, id);
+        ocupado = null;
+
+        if (err is null)
+        {
+            datos?.Viajeros.Remove(v);
+            Mostrar(v.Pendiente ? $"Cancelaste la invitación a {v.Email}." : $"{v.Nombre} ya no está en el itinerario.", esError: false);
+        }
+        else
+        {
+            Mostrar(err, esError: true);
+        }
+    }
+
+    private async Task Salir()
+    {
+        saliendo = true;
+        var err = await Itinerarios.SalirAsync(IdItinerario);
+        saliendo = false;
+
+        if (err is null)
+        {
+            await AlSalir.InvokeAsync();
+            return;
+        }
+
+        confirmandoSalida = false;
+        Mostrar(err, esError: true);
+    }
+
+    private void Mostrar(string texto, bool esError)
+    {
+        mensaje = texto;
+        mensajeEsError = esError;
+    }
+}

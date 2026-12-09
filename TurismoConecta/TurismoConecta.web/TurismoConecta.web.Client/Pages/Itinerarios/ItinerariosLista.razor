@@ -82,32 +82,7 @@
         </div>
     }
 
-    @* ESTADO: VACÍO *@
-    else if (itinerarios != null && !itinerarios.Any())
-    {
-        <div class="lista-container">
-            <header class="lista-header">
-                <span class="lista-eyebrow">Planificador de Viajes</span>
-                <h1 class="lista-titulo">Mis Itinerarios</h1>
-            </header>
-            <div class="estado-vacio">
-                <div class="estado-icono-wrap">
-                    <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                        <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/>
-                        <line x1="8" y1="2" x2="8" y2="18"/>
-                        <line x1="16" y1="6" x2="16" y2="22"/>
-                    </svg>
-                </div>
-                <h3>Aún no tienes itinerarios</h3>
-                <p>Explora los municipios de Boyacá y arma tu primera ruta.</p>
-                <button class="btn-accion-primaria" @onclick='() => Nav.NavigateTo("/municipios")'>
-                    Explorar Municipios →
-                </button>
-            </div>
-        </div>
-    }
-
-    @* LISTA DE ITINERARIOS *@
+    @* LISTA: mis itinerarios y compartidos conmigo (Módulo 8) *@
     else if (itinerarios != null)
     {
         <div class="lista-container">
@@ -116,7 +91,14 @@
                     <span class="lista-eyebrow">Planificador de Viajes</span>
                     <h1 class="lista-titulo">Mis Itinerarios</h1>
                     <p class="lista-subtitulo">
-                        @itinerarios.Count ruta@(itinerarios.Count != 1 ? "s" : "") planificada@(itinerarios.Count != 1 ? "s" : "") por Boyacá
+                        @if (vistaCompartidos)
+                        {
+                            @(compartidos.Count) <text>ruta@(compartidos.Count != 1 ? "s" : "") que otros viajeros compartieron contigo</text>
+                        }
+                        else
+                        {
+                            @(itinerarios.Count) <text>ruta@(itinerarios.Count != 1 ? "s" : "") planificada@(itinerarios.Count != 1 ? "s" : "") por Boyacá</text>
+                        }
                     </p>
                 </div>
                 <button class="btn-nuevo-itinerario" @onclick='() => Nav.NavigateTo("/municipios")'>
@@ -124,8 +106,48 @@
                 </button>
             </header>
 
+            <div class="lista-pestanas" role="tablist">
+                <button type="button" role="tab" aria-selected="@(!vistaCompartidos)"
+                        class="lista-pestana @(!vistaCompartidos ? "activa" : "")" @onclick="() => CambiarVista(false)">
+                    Mis rutas <span class="lista-pestana-num">@itinerarios.Count</span>
+                </button>
+                <button type="button" role="tab" aria-selected="@vistaCompartidos"
+                        class="lista-pestana @(vistaCompartidos ? "activa" : "")" @onclick="() => CambiarVista(true)">
+                    Compartidos conmigo <span class="lista-pestana-num">@compartidos.Count</span>
+                </button>
+            </div>
+
+            @{ var lista = vistaCompartidos ? compartidos : itinerarios; }
+
+            @if (!lista.Any())
+            {
+                <div class="estado-vacio">
+                    <div class="estado-icono-wrap">
+                        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/>
+                            <line x1="8" y1="2" x2="8" y2="18"/>
+                            <line x1="16" y1="6" x2="16" y2="22"/>
+                        </svg>
+                    </div>
+                    @if (vistaCompartidos)
+                    {
+                        <h3>Nadie te ha invitado todavía</h3>
+                        <p>Cuando un amigo te invite a su itinerario, aparecerá aquí para que lo planeen juntos.</p>
+                    }
+                    else
+                    {
+                        <h3>Aún no tienes itinerarios</h3>
+                        <p>Explora los municipios de Boyacá y arma tu primera ruta.</p>
+                        <button class="btn-accion-primaria" @onclick='() => Nav.NavigateTo("/municipios")'>
+                            Explorar Municipios →
+                        </button>
+                    }
+                </div>
+            }
+            else
+            {
             <div class="grid-itinerarios">
-                @foreach (var iti in itinerarios)
+                @foreach (var iti in lista)
                 {
                     <div class="card-itinerario-lista" @onclick="() => VerDetalle(iti.IdItinerario)">
                         <div class="card-iti-top">
@@ -135,11 +157,22 @@
                                     <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>
                                 </svg>
                             </div>
-                            <span class="badge-ruta-tag">Ruta</span>
+                            @if (iti.MiPermiso is not null)
+                            {
+                                <span class="badge-ruta-tag badge-permiso">@PermisosItinerario.Texto(iti.MiPermiso)</span>
+                            }
+                            else
+                            {
+                                <span class="badge-ruta-tag">Ruta</span>
+                            }
                         </div>
 
                         <div class="card-iti-body">
                             <h3 class="card-iti-nombre">@iti.Nombre</h3>
+                            @if (iti.NombreDueno is not null)
+                            {
+                                <p class="card-iti-dueno">Organiza @iti.NombreDueno</p>
+                            }
 
                             <div class="card-iti-meta">
                                 @if (iti.FechaInicio.HasValue)
@@ -176,6 +209,9 @@
                                     <polyline points="12 5 19 12 12 19"/>
                                 </svg>
                             </button>
+                            @* Solo el dueño elimina; los invitados salen desde el detalle *@
+                            @if (!vistaCompartidos)
+                            {
                             <button class="btn-iti-eliminar" @onclick="() => Eliminar(iti.IdItinerario)"
                                     title="Eliminar itinerario">
                                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -185,21 +221,39 @@
                                     <line x1="14" y1="11" x2="14" y2="17"/>
                                 </svg>
                             </button>
+                            }
                         </div>
                     </div>
                 }
             </div>
+            }
         </div>
     }
 </div>
 
 @code {
+    // ?vista=compartidos abre directo la segunda pestaña (p. ej. al salir de un itinerario)
+    [SupplyParameterFromQuery(Name = "vista")]
+    public string? Vista { get; set; }
+
     private List<ItinerarioListadoDto>? itinerarios;
+    private List<ItinerarioListadoDto> compartidos = new();
+    private bool vistaCompartidos;
     private bool cargando = true;
     private bool huboError = false;
     private bool noAutenticado = false;
 
-    protected override async Task OnInitializedAsync() => await CargarItinerarios();
+    protected override async Task OnInitializedAsync()
+    {
+        vistaCompartidos = string.Equals(Vista, "compartidos", StringComparison.OrdinalIgnoreCase);
+        await CargarItinerarios();
+    }
+
+    private void CambiarVista(bool compartidosConmigo)
+    {
+        vistaCompartidos = compartidosConmigo;
+        Nav.NavigateTo(compartidosConmigo ? "/itinerarios?vista=compartidos" : "/itinerarios", replace: true);
+    }
 
     private async Task CargarItinerarios()
     {
@@ -215,7 +269,11 @@
             return;
         }
 
-        var resultado = await ApiService.ListarAsync();
+        var tareaMios = ApiService.ListarAsync();
+        var tareaCompartidos = ApiService.ListarCompartidosConmigoAsync();
+        var resultado = await tareaMios;
+        compartidos = await tareaCompartidos ?? new();   // si falla, la pestaña sale vacía
+
         if (resultado == null) huboError = true;
         else itinerarios = resultado;
         cargando = false;

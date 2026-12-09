@@ -1,4 +1,5 @@
 @page "/itinerarios/crear"
+@page "/itinerarios/{Id:int}/editar"
 @layout EmptyLayout
 @rendermode @(new InteractiveWebAssemblyRenderMode(prerender: false))
 @using TurismoConecta.web.Client.Services
@@ -9,6 +10,8 @@
 @inject HttpClient Http
 @inject AuthenticationStateProvider AuthStateProvider
 @inject IJSRuntime JS
+@inject ItinerarioEnVivoService EnVivo
+@implements IAsyncDisposable
 
 <HeadContent>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -31,7 +34,8 @@
                     <div class="espera-indicador">
                         <div class="spinner-anillo-selva"></div>
                         <span class="espera-texto-progreso">
-                            @(guardando ? "Creando tu itinerario por Boyacá..." : "Cargando tus pueblos elegidos...")
+                            @(guardando ? (modoEdicion ? "Guardando tus cambios..." : "Creando tu itinerario por Boyacá...")
+                                       : (modoEdicion ? "Cargando el itinerario..." : "Cargando tus pueblos elegidos..."))
                         </span>
                     </div>
                 </div>
@@ -251,11 +255,41 @@
     <div class="itinerario-container">
         <header class="itinerario-header">
             <span class="itinerario-eyebrow">Aventura en Boyacá</span>
-            <h1 class="itinerario-titulo">Diseña tu Itinerario</h1>
+            <h1 class="itinerario-titulo">@(modoEdicion ? "Editar itinerario" : "Diseña tu Itinerario")</h1>
             <p class="itinerario-subtitulo">
-                Personaliza fechas y paradas. Haz clic en un pueblo para ver toda su información.
+                @(modoEdicion
+                    ? "Cambia fechas, notas y paradas. Al guardar, los demás viajeros verán tus cambios al instante."
+                    : "Personaliza fechas y paradas. Haz clic en un pueblo para ver toda su información.")
             </p>
+            @if (modoEdicion)
+            {
+                <PresenciaItinerario Presentes="presentes" IdUsuarioActual="idUsuarioActual" />
+            }
         </header>
+
+        @* Edición: sin permiso, o alguien más guardó mientras se editaba *@
+        @if (sinPermisoEdicion)
+        {
+            <div class="alerta-error-itinerario">
+                <div class="alerta-error-cuerpo">
+                    <p class="alerta-error-texto">@mensajeSinPermiso</p>
+                    <div class="alerta-error-acciones">
+                        <a href="/itinerarios" class="btn-alerta-login">Ir a mis itinerarios →</a>
+                    </div>
+                </div>
+            </div>
+        }
+        else if (cambioRemoto is not null)
+        {
+            <div class="aviso-cambio-remoto" role="status">
+                <i class="ph-fill ph-lightning" aria-hidden="true"></i>
+                <div>
+                    <strong>@cambioRemoto.NombreEditor guardó cambios:</strong> @cambioRemoto.Resumen.
+                    <span>Si guardas ahora, se te pedirá cargar su versión primero.</span>
+                </div>
+                <button type="button" class="aviso-cambio-btn" @onclick="CargarVersionNuevaAsync">Cargar su versión</button>
+            </div>
+        }
 
         @if (!usuarioAutenticado && !cargandoInicial)
         {
@@ -287,7 +321,13 @@
                     </span>
                     <div class="alerta-error-cuerpo">
                         <p class="alerta-error-texto">@mensajeError</p>
-                        @if (mensajeError.Contains("iniciar sesión", StringComparison.OrdinalIgnoreCase))
+                        @if (conflicto)
+                        {
+                            <div class="alerta-error-acciones">
+                                <button type="button" class="btn-alerta-login" @onclick="CargarVersionNuevaAsync">Cargar la versión nueva →</button>
+                            </div>
+                        }
+                        else if (mensajeError.Contains("iniciar sesión", StringComparison.OrdinalIgnoreCase))
                         {
                             <div class="alerta-error-acciones">
                                 <a href="/login" class="btn-alerta-login">Iniciar Sesión →</a>
@@ -341,8 +381,9 @@
 
                     <div class="form-group-iti">
                         <label>Notas y Recomendaciones</label>
-                        <InputTextArea @bind-Value="modelo.Observaciones" class="textarea-iti" rows="5"
+                        <InputTextArea @bind-Value="modelo.Observaciones" class="textarea-iti" rows="5" maxlength="150"
                                        placeholder="Hospedajes sugeridos, gastronomía, actividades especiales..." />
+                        <span class="contador-notas">@(modelo.Observaciones?.Length ?? 0)/150</span>
                     </div>
                 </div>
 
@@ -358,7 +399,9 @@
                         </div>
                     </div>
 
-                    @* ============ SORPRÉNDEME: arma la ruta con las recomendaciones ============ *@
+                    @* ============ SORPRÉNDEME: arma la ruta con las recomendaciones (solo al crear) ============ *@
+                    @if (!modoEdicion)
+                    {
                     <div class="sorpresa-barra" aria-live="polite">
                         @if (confirmandoSorpresa)
                         {
@@ -410,6 +453,7 @@
                             <p class="sorpresa-aviso error"><i class="ph ph-warning-circle" aria-hidden="true"></i> @errorSorpresa</p>
                         }
                     </div>
+                    }
 
                     @* ============ RESUMEN DEL VIAJE: se recalcula al agregar, quitar o mover paradas ============ *@
                     @if (municipiosSeleccionados.Any())
@@ -590,12 +634,12 @@
 
             <div class="itinerario-footer-actions">
                 <button type="button" class="btn-cancelar-iti"
-                        @onclick='() => Nav.NavigateTo("/municipios")'>
+                        @onclick='() => Nav.NavigateTo(modoEdicion ? $"/itinerarios/{Id}" : "/municipios")'>
                     Cancelar
                 </button>
                 <button type="submit" class="btn-guardar-iti"
-                        disabled="@(guardando || !municipiosSeleccionados.Any())">
-                    @(guardando ? "Guardando ruta..." : "Crear y Guardar Itinerario →")
+                        disabled="@(guardando || sinPermisoEdicion || !municipiosSeleccionados.Any())">
+                    @(guardando ? "Guardando ruta..." : modoEdicion ? "Guardar cambios →" : "Crear y Guardar Itinerario →")
                 </button>
             </div>
         </EditForm>
@@ -603,8 +647,21 @@
 </div>
 
 @code {
+    /// <summary>Con Id: modo edición (/itinerarios/{Id}/editar) para el dueño o un Editor.</summary>
+    [Parameter] public int? Id { get; set; }
+
     [SupplyParameterFromQuery]
     public string? Municipios { get; set; }
+
+    // ── Edición colaborativa (Módulo 8) ──
+    private bool modoEdicion => Id is not null;
+    private int? versionCargada;              // la que se envía al guardar (control de conflictos)
+    private bool conflicto;
+    private bool sinPermisoEdicion;
+    private string mensajeSinPermiso = "";
+    private ItinerarioActualizadoDto? cambioRemoto;
+    private List<ViajeroPresenteDto> presentes = new();
+    private int? idUsuarioActual;
 
     // ?sorpresa=1 (desde Inicio): la ruta se arma sola al abrir la página
     [SupplyParameterFromQuery]
@@ -837,6 +894,24 @@
 
         var authState = await AuthStateProvider.GetAuthenticationStateAsync();
         usuarioAutenticado = authState.User.Identity?.IsAuthenticated ?? false;
+        idUsuarioActual = int.TryParse(authState.User.FindFirst(c => c.Type is "nameid" or System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var idSesion)
+            ? idSesion : null;
+
+        if (modoEdicion)
+        {
+            await CargarParaEditarAsync();
+            cargandoInicial = false;
+            if (!sinPermisoEdicion)
+            {
+                EnVivo.Actualizado += AlGuardarOtroAsync;
+                EnVivo.PresenciaCambiada += AlCambiarPresenciaAsync;
+                EnVivo.AccesoCambiado += AlCambiarAccesoAsync;
+                EnVivo.Eliminado += AlEliminarseAsync;
+                await EnVivo.ConectarAsync(Id!.Value);
+            }
+            _ = CargarFotosWikipedia();
+            return;
+        }
 
         if (usuarioAutenticado)
         {
@@ -1207,6 +1282,13 @@
         SincronizarParadas();
         guardando = true;
         mensajeError = null;
+        conflicto = false;
+
+        if (modoEdicion)
+        {
+            await GuardarCambiosAsync();
+            return;
+        }
 
         var (exito, error, resultado) = await ItiApi.CrearAsync(modelo);
         if (exito && resultado != null)
@@ -1219,6 +1301,126 @@
             mensajeError = error ?? "No pudimos crear el itinerario. Intenta nuevamente.";
             guardando = false;
         }
+    }
+
+    // ──────────────────────────────────────────────────────────────
+    // EDICIÓN COLABORATIVA (Módulo 8)
+    // ──────────────────────────────────────────────────────────────
+
+    private async Task CargarParaEditarAsync()
+    {
+        var actual = await ItiApi.ObtenerDetalleAsync(Id!.Value);
+        if (actual is null)
+        {
+            sinPermisoEdicion = true;
+            mensajeSinPermiso = "No encontramos este itinerario o ya no participas en él.";
+            return;
+        }
+        if (!actual.PuedeEditar)
+        {
+            sinPermisoEdicion = true;
+            mensajeSinPermiso = $"{actual.NombreDueno} te compartió este itinerario solo para verlo. Pídele permiso de edición.";
+            return;
+        }
+
+        modelo.Nombre = actual.Nombre;
+        modelo.FechaInicio = actual.FechaInicio;
+        modelo.FechaFin = actual.FechaFin;
+        modelo.Observaciones = actual.Observaciones;
+        versionCargada = actual.Version;
+        cambioRemoto = null;
+
+        // Las paradas en el orden guardado: el orden automático queda apagado para no moverlas solas
+        var fichas = new List<MunicipioFichaDto>();
+        foreach (var parada in actual.Paradas.OrderBy(p => p.DiaNumero).ThenBy(p => p.Orden))
+        {
+            var ficha = municipiosSeleccionados.FirstOrDefault(m => m.IdMunicipio == parada.IdMunicipio)
+                        ?? await MuniApi.ObtenerFichaAsync(parada.IdMunicipio);
+            if (ficha is not null && fichas.All(f => f.IdMunicipio != ficha.IdMunicipio)) fichas.Add(ficha);
+        }
+        municipiosSeleccionados = fichas;
+        ordenAutomatico = false;
+        ReconstruirParadas();
+        _ = RecalcularRutaAsync();
+    }
+
+    private async Task GuardarCambiosAsync()
+    {
+        var cambios = new ItinerarioUpdateRequest
+        {
+            Nombre = modelo.Nombre,
+            FechaInicio = modelo.FechaInicio,
+            FechaFin = modelo.FechaFin,
+            Observaciones = modelo.Observaciones,
+            Paradas = modelo.Paradas,
+            Version = versionCargada
+        };
+
+        var (exito, esConflicto, error, guardado) = await ItiApi.ActualizarAsync(Id!.Value, cambios);
+        if (exito)
+        {
+            versionCargada = guardado?.Version ?? versionCargada;
+            Nav.NavigateTo($"/itinerarios/{Id}");
+            return;
+        }
+
+        conflicto = esConflicto;
+        mensajeError = error ?? "No se pudieron guardar los cambios.";
+        guardando = false;
+    }
+
+    /// <summary>Descarta lo que había en pantalla y trae lo último que se guardó.</summary>
+    private async Task CargarVersionNuevaAsync()
+    {
+        cargandoInicial = true;
+        conflicto = false;
+        mensajeError = null;
+        await CargarParaEditarAsync();
+        cargandoInicial = false;
+    }
+
+    private async Task AlGuardarOtroAsync(ItinerarioActualizadoDto cambio)
+    {
+        // Lo que guardó esta misma pantalla ya se navegó al detalle; aquí solo cuentan los demás
+        if (cambio.IdUsuarioEditor == idUsuarioActual && guardando) return;
+        if (versionCargada is int v && cambio.Version <= v) return;
+
+        cambioRemoto = cambio;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task AlCambiarPresenciaAsync(List<ViajeroPresenteDto> lista)
+    {
+        presentes = lista;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task AlCambiarAccesoAsync(int idUsuario, string? permiso)
+    {
+        if (idUsuario != idUsuarioActual || permiso == PermisosItinerario.Editor) return;
+
+        sinPermisoEdicion = true;
+        mensajeSinPermiso = permiso is null
+            ? "El organizador te quitó de este itinerario."
+            : "El organizador cambió tu permiso a «solo ver»: ya no puedes editar este itinerario.";
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task AlEliminarseAsync()
+    {
+        sinPermisoEdicion = true;
+        mensajeSinPermiso = "El organizador eliminó este itinerario.";
+        await InvokeAsync(StateHasChanged);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        EnVivo.Actualizado -= AlGuardarOtroAsync;
+        EnVivo.PresenciaCambiada -= AlCambiarPresenciaAsync;
+        EnVivo.AccesoCambiado -= AlCambiarAccesoAsync;
+        EnVivo.Eliminado -= AlEliminarseAsync;
+        await EnVivo.DisposeAsync();
+        _debounce?.Dispose();
     }
 
     private async Task Volver()
