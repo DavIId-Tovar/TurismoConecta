@@ -8,5 +8,9 @@ namespace TurismoConecta.api.DTOs.Itinerarios
         public DateOnly? FechaInicio { get; set; }
         public DateOnly? FechaFin { get; set; }
         public int CantidadParadas { get; set; }
+
+        // Solo en "Compartidos conmigo"
+        public string? NombreDueno { get; set; }
+        public string? MiPermiso { get; set; }
     }
 }

@@ -26,6 +26,17 @@
                     <p>Regístrate para empezar a planear tu viaje.</p>
                 </div>
 
+                @if (vieneDeInvitacion && !registroExitoso)
+                {
+                    <div class="alert success-alert">
+                        <i class="ph-fill ph-users-three"></i>
+                        <span>
+                            Te invitaron a un itinerario. Crea tu cuenta <strong>con este mismo correo</strong> y confírmalo:
+                            el viaje aparecerá en <em>Mis itinerarios → Compartidos conmigo</em>.
+                        </span>
+                    </div>
+                }
+
                 @if (!registroExitoso)
                 {
                 <EditForm Model="@modelo" OnValidSubmit="HacerRegistro">
@@ -128,7 +139,23 @@
 </div>
 
 @code {
+    // Desde el correo de invitación: /register?email=...&invitacion=1
+    [SupplyParameterFromQuery(Name = "email")]
+    public string? EmailInvitado { get; set; }
+
+    [SupplyParameterFromQuery(Name = "invitacion")]
+    public string? Invitacion { get; set; }
+
+    private bool vieneDeInvitacion;
+
     private RegisterRequest modelo = new();
+
+    protected override void OnInitialized()
+    {
+        vieneDeInvitacion = Invitacion == "1";
+        if (!string.IsNullOrWhiteSpace(EmailInvitado) && EmailInvitado.Length <= 200)
+            modelo.Email = EmailInvitado.Trim();
+    }
     private string mensajeError = string.Empty;
     private bool cargando = false;
     private bool registroExitoso = false;

@@ -12,7 +12,7 @@ namespace TurismoConecta.api.DTOs.Itinerarios
 
         public DateOnly? FechaFin { get; set; }
 
-        [MaxLength(500, ErrorMessage = "Las observaciones no pueden superar los 500 caracteres.")]
+        [MaxLength(150, ErrorMessage = "Las notas no pueden superar los 150 caracteres.")]   // igual que la columna en SQL
         public string? Observaciones { get; set; }
 
         [MinLength(1, ErrorMessage = "El itinerario debe tener al menos una parada.")]

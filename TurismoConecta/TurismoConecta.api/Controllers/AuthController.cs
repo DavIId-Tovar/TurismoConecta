@@ -76,10 +76,10 @@ public class AuthController : ControllerBase
     [HttpPost("verificar-correo")]
     public async Task<IActionResult> VerificarCorreo([FromBody] VerificarCorreoRequestDto dto)
     {
-        var (resultado, email) = await _verificacion.VerificarAsync(dto.Token);
+        var (resultado, email, itinerariosCompartidos) = await _verificacion.VerificarAsync(dto.Token);
         return resultado switch
         {
-            ResultadoVerificacion.Ok => Ok(new { mensaje = "¡Listo! Tu correo quedó confirmado.", email }),
+            ResultadoVerificacion.Ok => Ok(new { mensaje = "¡Listo! Tu correo quedó confirmado.", email, itinerariosCompartidos }),
             ResultadoVerificacion.YaVerificado => Ok(new { mensaje = "Tu correo ya estaba confirmado.", email }),
             ResultadoVerificacion.Expirado => BadRequest(new { mensaje = "El enlace venció. Pide uno nuevo desde tu perfil.", codigo = "expirado" }),
             _ => BadRequest(new { mensaje = "El enlace no es válido. Revisa que lo hayas copiado completo o pide uno nuevo.", codigo = "invalido" })

@@ -8,6 +8,7 @@ using TurismoConecta.api.Data;
 using TurismoConecta.api.DTOs.Auth;
 using TurismoConecta.api.Models;
 using TurismoConecta.api.Services.Interfaces;
+using TurismoConecta.api.Services.Colaboracion;
 
 namespace TurismoConecta.api.Services;
 
@@ -31,10 +32,12 @@ public class VerificacionCorreoService : IVerificacionCorreoService
     private readonly IMemoryCache _cache;
     private readonly IConfiguration _config;
     private readonly ILogger<VerificacionCorreoService> _logger;
+    private readonly IColaboracionItinerarioService _colaboracion;
 
     public VerificacionCorreoService(AppDbContext db, IEmailService email, IMemoryCache cache,
-        IConfiguration config, ILogger<VerificacionCorreoService> logger)
+        IConfiguration config, ILogger<VerificacionCorreoService> logger, IColaboracionItinerarioService colaboracion)
     {
+        _colaboracion = colaboracion;
         _db = db;
         _email = email;
         _cache = cache;
@@ -74,31 +77,34 @@ public class VerificacionCorreoService : IVerificacionCorreoService
 
     // ───────────────────────── Verificar ─────────────────────────
 
-    public async Task<(ResultadoVerificacion resultado, string? email)> VerificarAsync(string token)
+    public async Task<(ResultadoVerificacion resultado, string? email, int itinerariosCompartidos)> VerificarAsync(string token)
     {
         var partes = (token ?? string.Empty).Trim().Split('.');
         if (partes.Length != 3
             || !int.TryParse(partes[0], NumberStyles.None, CultureInfo.InvariantCulture, out var idUsuario)
             || !long.TryParse(partes[1], NumberStyles.None, CultureInfo.InvariantCulture, out var vence))
-            return (ResultadoVerificacion.Invalido, null);
+            return (ResultadoVerificacion.Invalido, null, 0);
 
         var usuario = await _db.Usuarios.FirstOrDefaultAsync(u => u.IdUsuario == idUsuario);
-        if (usuario is null || !usuario.Activo) return (ResultadoVerificacion.Invalido, null);
+        if (usuario is null || !usuario.Activo) return (ResultadoVerificacion.Invalido, null, 0);
 
         // La firma se revisa ANTES que el vencimiento: así un enlace alterado nunca dice "expirado"
         var esperada = Encoding.ASCII.GetBytes(Firmar(idUsuario, usuario.Email, vence));
         var recibida = Encoding.ASCII.GetBytes(partes[2]);
         if (!CryptographicOperations.FixedTimeEquals(esperada, recibida))
-            return (ResultadoVerificacion.Invalido, null);
+            return (ResultadoVerificacion.Invalido, null, 0);
 
-        if (usuario.EmailConfirmado) return (ResultadoVerificacion.YaVerificado, usuario.Email);
+        if (usuario.EmailConfirmado) return (ResultadoVerificacion.YaVerificado, usuario.Email, 0);
 
         if (DateTimeOffset.FromUnixTimeSeconds(vence) < DateTimeOffset.UtcNow)
-            return (ResultadoVerificacion.Expirado, usuario.Email);
+            return (ResultadoVerificacion.Expirado, usuario.Email, 0);
 
         usuario.EmailConfirmado = true;
         await _db.SaveChangesAsync();
-        return (ResultadoVerificacion.Ok, usuario.Email);
+
+        // Itinerarios a los que lo invitaron antes de tener cuenta: ahora sí puede verlos
+        var compartidos = await _colaboracion.ActivarInvitacionesPendientesAsync(usuario);
+        return (ResultadoVerificacion.Ok, usuario.Email, compartidos);
     }
 
     // ───────────────────────── Reenviar / estado ─────────────────────────

@@ -92,6 +92,99 @@ namespace TurismoConecta.web.Client.Services
             }
         }
 
+        // ── GUARDAR CAMBIOS (dueño o editor) ───────────────────────────────
+        // Llama a: PUT api/itinerarios/{id}
+        // Conflicto = otra persona guardó después de que se abrió la pantalla (409)
+        public async Task<(bool Exito, bool Conflicto, string? Error, ItinerarioDetalleDto? Itinerario)> ActualizarAsync(
+            int id, ItinerarioUpdateRequest dto, CancellationToken ct = default)
+        {
+            try
+            {
+                var respuesta = await _http.PutAsJsonAsync($"api/itinerarios/{id}", dto, ct);
+                if (respuesta.IsSuccessStatusCode)
+                    return (true, false, null, await respuesta.Content.ReadFromJsonAsync<ItinerarioDetalleDto>(cancellationToken: ct));
+
+                var conflicto = respuesta.StatusCode == System.Net.HttpStatusCode.Conflict;
+                return (false, conflicto, await ErrorApi.LeerMensajeAsync(respuesta, "No se pudieron guardar los cambios."), null);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                return (false, false, "No se pudo conectar con el servidor.", null);
+            }
+        }
+
+        // ── COMPARTIDOS CONMIGO ────────────────────────────────────────────
+        // Llama a: GET api/itinerarios/compartidos-conmigo
+        public async Task<List<ItinerarioListadoDto>?> ListarCompartidosConmigoAsync(CancellationToken ct = default)
+        {
+            try
+            {
+                return await _http.GetFromJsonAsync<List<ItinerarioListadoDto>>("api/itinerarios/compartidos-conmigo", ct);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                return null;
+            }
+        }
+
+        // ── VIAJEROS (colaboradores) ───────────────────────────────────────
+        // Llama a: GET/POST/PUT/DELETE api/itinerarios/{id}/colaboradores
+        public async Task<(ViajerosDto? Datos, string? Error)> ListarViajerosAsync(int id, CancellationToken ct = default)
+        {
+            try
+            {
+                var respuesta = await _http.GetAsync($"api/itinerarios/{id}/colaboradores", ct);
+                return respuesta.IsSuccessStatusCode
+                    ? (await respuesta.Content.ReadFromJsonAsync<ViajerosDto>(cancellationToken: ct), null)
+                    : (null, await ErrorApi.LeerMensajeAsync(respuesta, "No se pudo cargar la lista de viajeros."));
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                return (null, "No se pudo conectar con el servidor.");
+            }
+        }
+
+        public async Task<(InvitacionResultadoDto? Resultado, string? Error)> InvitarAsync(int id, string email, string permiso, CancellationToken ct = default)
+        {
+            try
+            {
+                var respuesta = await _http.PostAsJsonAsync($"api/itinerarios/{id}/colaboradores", new { Email = email, Permiso = permiso }, ct);
+                return respuesta.IsSuccessStatusCode
+                    ? (await respuesta.Content.ReadFromJsonAsync<InvitacionResultadoDto>(cancellationToken: ct), null)
+                    : (null, await ErrorApi.LeerMensajeAsync(respuesta, "No se pudo enviar la invitación."));
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                return (null, "No se pudo conectar con el servidor.");
+            }
+        }
+
+        public Task<string?> CambiarPermisoAsync(int id, int idColaborador, string permiso, CancellationToken ct = default) =>
+            EnviarAsync(() => _http.PutAsJsonAsync($"api/itinerarios/{id}/colaboradores/{idColaborador}", new { Permiso = permiso }, ct),
+                "No se pudo cambiar el permiso.");
+
+        public Task<string?> QuitarViajeroAsync(int id, int idColaborador, CancellationToken ct = default) =>
+            EnviarAsync(() => _http.DeleteAsync($"api/itinerarios/{id}/colaboradores/{idColaborador}", ct),
+                "No se pudo quitar a esa persona.");
+
+        public Task<string?> SalirAsync(int id, CancellationToken ct = default) =>
+            EnviarAsync(() => _http.DeleteAsync($"api/itinerarios/{id}/colaboradores/yo", ct),
+                "No se pudo salir del itinerario.");
+
+        // null = salió bien; si no, el mensaje de error
+        private static async Task<string?> EnviarAsync(Func<Task<HttpResponseMessage>> peticion, string porDefecto)
+        {
+            try
+            {
+                var respuesta = await peticion();
+                return respuesta.IsSuccessStatusCode ? null : await ErrorApi.LeerMensajeAsync(respuesta, porDefecto);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                return "No se pudo conectar con el servidor.";
+            }
+        }
+
         // ── ELIMINAR un itinerario ─────────────────────────────────────────
         // Llama a: DELETE api/itinerarios/{id}
         // Devuelve true si se eliminó, false si hubo error
@@ -153,6 +246,10 @@ namespace TurismoConecta.web.Client.Services
         public DateOnly? FechaInicio { get; set; }
         public DateOnly? FechaFin { get; set; }
         public int CantidadParadas { get; set; }
+
+        // Solo en "Compartidos conmigo"
+        public string? NombreDueno { get; set; }
+        public string? MiPermiso { get; set; }
     }
 
     public class ParadaDto
@@ -182,6 +279,64 @@ namespace TurismoConecta.web.Client.Services
         public Guid CodigoCompartir { get; set; }
         public string? Observaciones { get; set; }
         public List<ParadaDto> Paradas { get; set; } = new();
+
+        // ── Colaboración ──
+        public int Version { get; set; }
+        public string NombreDueno { get; set; } = "";
+
+        /// <summary>"Dueño", "Editor" o "Lector" (vacío en la vista pública).</summary>
+        public string MiPermiso { get; set; } = "";
+        public bool EsDueno { get; set; }
+        public bool PuedeEditar { get; set; }
+    }
+
+    /// <summary>Mismo cuerpo que crear, más la versión que el usuario tenía en pantalla.</summary>
+    public class ItinerarioUpdateRequest : ItinerarioCreateRequest
+    {
+        public int? Version { get; set; }
+    }
+
+    // ── Viajeros (colaboradores) ──
+
+    public static class PermisosItinerario
+    {
+        public const string Dueno = "Dueño";
+        public const string Editor = "Editor";
+        public const string Lector = "Lector";
+
+        public static string Texto(string permiso) => permiso switch
+        {
+            Dueno => "Organiza",
+            Editor => "Puede editar",
+            _ => "Solo ver"
+        };
+    }
+
+    public class ViajeroDto
+    {
+        public int? IdColaborador { get; set; }
+        public int? IdUsuario { get; set; }
+        public string Nombre { get; set; } = "";
+        public string Email { get; set; } = "";
+        public string? FotoUrl { get; set; }
+        public string Permiso { get; set; } = "";
+        public bool Pendiente { get; set; }
+        public DateTime? FechaInvitacion { get; set; }
+    }
+
+    public class ViajerosDto
+    {
+        public List<ViajeroDto> Viajeros { get; set; } = new();
+        public bool PuedeGestionar { get; set; }
+        public int Maximo { get; set; }
+    }
+
+    public class InvitacionResultadoDto
+    {
+        public ViajeroDto Viajero { get; set; } = new();
+        public bool Pendiente { get; set; }
+        public bool CorreoEnviado { get; set; }
+        public string Mensaje { get; set; } = "";
     }
 
     public class ItinerarioCreateRequest

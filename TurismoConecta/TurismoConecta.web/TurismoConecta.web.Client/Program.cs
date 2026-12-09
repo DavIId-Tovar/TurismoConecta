@@ -41,6 +41,9 @@ RegistrarApi<AlertaApiService>();
 RegistrarApi<VisibilidadApiService>();
 RegistrarApi<VerificacionCorreoApiService>();
 
+// Itinerarios en vivo: una conexión por página (cada página la cierra al salir)
+builder.Services.AddTransient<ItinerarioEnVivoService>();
+
 //Servicios clave para que <AuthorizeView> no se congele:
 builder.Services.AddScoped<NotificacionTiempoRealService>();
 builder.Services.AddAuthorizationCore();

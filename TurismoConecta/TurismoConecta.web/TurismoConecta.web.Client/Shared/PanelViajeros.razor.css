@@ -1,0 +1,236 @@
+.viajeros {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.viajeros-invitar {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.viajeros-label {
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1.2px;
+    color: var(--acento-tierra, #9E5B3D);
+}
+
+.viajeros-invitar-fila {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.viajeros-input {
+    flex: 1 1 180px;
+    min-width: 0;
+    padding: 9px 12px;
+    border: 1px solid var(--borde-card, #EAE6DF);
+    border-radius: 8px;
+    font: inherit;
+    font-size: 0.9rem;
+}
+
+.viajeros-input:focus,
+.viajeros-select:focus {
+    outline: 2px solid rgba(33, 59, 49, 0.25);
+    border-color: var(--acento-bosque, #213B31);
+}
+
+.viajeros-select {
+    padding: 9px 10px;
+    border: 1px solid var(--borde-card, #EAE6DF);
+    border-radius: 8px;
+    background: #FFFFFF;
+    font: inherit;
+    font-size: 0.88rem;
+    color: var(--acento-bosque, #213B31);
+}
+
+.viajeros-select.pequeno {
+    padding: 5px 6px;
+    font-size: 0.8rem;
+}
+
+.viajeros-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 9px 16px;
+    border: none;
+    border-radius: 8px;
+    background: var(--acento-bosque, #213B31);
+    color: #FFFFFF;
+    font: inherit;
+    font-size: 0.88rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.viajeros-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.viajeros-btn.peligro { background: #B3261E; }
+
+.viajeros-btn-texto {
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 0;
+    border: none;
+    background: none;
+    color: var(--txt-secundario, #5A6961);
+    font: inherit;
+    font-size: 0.85rem;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.viajeros-ayuda {
+    margin: 0;
+    font-size: 0.8rem;
+    line-height: 1.45;
+    color: var(--txt-secundario, #5A6961);
+}
+
+.viajeros-mensaje,
+.viajeros-error {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 0;
+    padding: 8px 10px;
+    border-radius: 8px;
+    font-size: 0.85rem;
+    line-height: 1.4;
+}
+
+.viajeros-mensaje.ok { background: #EEF4F0; color: #2F6B45; }
+.viajeros-mensaje.error,
+.viajeros-error { background: #FDECEA; color: #B3261E; }
+
+.viajeros-lista {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.viajero {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border: 1px solid var(--borde-card, #EAE6DF);
+    border-radius: 8px;
+    background: #FFFFFF;
+}
+
+.viajero.pendiente {
+    border-style: dashed;
+    background: #FBF8F3;
+}
+
+.viajero-avatar {
+    flex-shrink: 0;
+    width: 34px;
+    height: 34px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: var(--acento-bosque, #213B31);
+    color: #FFFFFF;
+    font-size: 0.78rem;
+    font-weight: 700;
+    overflow: hidden;
+}
+
+.viajero.pendiente .viajero-avatar {
+    background: #EAE6DF;
+    color: var(--acento-tierra, #9E5B3D);
+    font-size: 1rem;
+}
+
+.viajero-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.viajero-datos {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.viajero-nombre {
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--acento-bosque, #213B31);
+    overflow-wrap: anywhere;
+}
+
+.viajero-tu {
+    font-weight: 400;
+    color: var(--txt-secundario, #5A6961);
+}
+
+.viajero-sub {
+    font-size: 0.76rem;
+    color: var(--txt-secundario, #5A6961);
+    overflow-wrap: anywhere;
+}
+
+.viajero-permiso {
+    flex-shrink: 0;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: #EEF4F0;
+    color: var(--acento-bosque, #213B31);
+    font-size: 0.74rem;
+    font-weight: 600;
+}
+
+.viajero-permiso.dueno {
+    background: #FBF3E6;
+    color: var(--acento-tierra, #9E5B3D);
+}
+
+.viajero-quitar {
+    flex-shrink: 0;
+    width: 28px;
+    height: 28px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--borde-card, #EAE6DF);
+    border-radius: 6px;
+    background: #FFFFFF;
+    color: #B3261E;
+    cursor: pointer;
+}
+
+.viajero-quitar:hover:not(:disabled) { background: #FDECEA; }
+
+.viajeros-confirmar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px;
+    border-radius: 8px;
+    background: #FDECEA;
+    font-size: 0.85rem;
+    color: #7A1C16;
+}

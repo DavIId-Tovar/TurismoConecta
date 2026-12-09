@@ -21,5 +21,9 @@ namespace TurismoConecta.api.Constants
         // Alertas municipales (Database/Scripts/2026-11-10_001_alerta_municipal.sql)
         public const string AlertaMunicipal = "ALERTA_MUNICIPAL";
 
+        // Itinerarios colaborativos (Database/Scripts/2026-11-11_001_itinerario_colaborativo.sql)
+        public const string ItinerarioInvitacion = "ITINERARIO_INVITACION";
+        public const string ItinerarioEditado = "ITINERARIO_EDITADO";
+
     }
 }

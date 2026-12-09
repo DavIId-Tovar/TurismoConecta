@@ -84,6 +84,10 @@ builder.Services.AddScoped<IMunicipioService, MunicipioService>();
 builder.Services.AddScoped<IEmailService, EmailService>();
 builder.Services.AddScoped<IMunicipioEtiquetaService, MunicipioEtiquetaService>();
 builder.Services.AddScoped<IItinerarioService, ItinerarioService>();
+// Itinerarios colaborativos en vivo (Módulo 8): permisos, invitaciones y quién está viendo
+builder.Services.AddScoped<TurismoConecta.api.Services.Colaboracion.IColaboracionItinerarioService,
+                           TurismoConecta.api.Services.Colaboracion.ColaboracionItinerarioService>();
+builder.Services.AddSingleton<TurismoConecta.api.Services.Colaboracion.PresenciaItinerarios>();
 builder.Services.AddScoped<IEtiquetaService, EtiquetaService>();
 builder.Services.AddScoped<INegocioService, NegocioService>();
 builder.Services.AddScoped<IReseñaService, ReseñaService>();
@@ -147,6 +151,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
 app.MapHub<NotificacionesHub>("/hubs/notificaciones");
+app.MapHub<ItinerariosHub>("/hubs/itinerarios");
 app.UseStaticFiles();
 
 app.Run();
