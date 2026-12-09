@@ -140,7 +140,9 @@ window.mapaViaje = (function () {
     // paradas: [{ numero, dia, idMunicipio, nombre, lat, lng, imagenUrl, kmDesdeAnterior, duracion, desdeNombre }]
     // Solo llegan las que tienen ubicación, ya en orden de la ruta.
     // geometria: [[lat, lng], …] de la carretera real (OpenRouteService) o null → línea recta punteada
-    function dibujar(idElemento, paradas, geometria) {
+    // origen: [lat, lng] de "Estoy aquí" o null. Con carretera real ya viene dentro de la geometría;
+    // sin ella, la línea punteada arranca en la ubicación del usuario.
+    function dibujar(idElemento, paradas, geometria, origen) {
         const estado = obtenerOCrear(idElemento);
         if (!estado) return;
 
@@ -151,6 +153,7 @@ window.mapaViaje = (function () {
         }
 
         const puntos = paradas.map(p => [p.lat, p.lng]);
+        if (origen && origen.length === 2) puntos.unshift(origen);
 
         if (geometria && geometria.length > 1) {
             // Carretera real: línea continua que sigue la vía, con borde claro para leerse sobre el mapa
