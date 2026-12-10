@@ -1,0 +1,199 @@
+@page "/admin/carga-masiva"
+@layout EmptyLayout
+@rendermode @(new InteractiveWebAssemblyRenderMode(prerender: false))
+@inject CargaMasivaApiService CargaService
+@inject NavigationManager Nav
+
+<PageTitle>Carga Masiva de Datos | TurismoConecta</PageTitle>
+
+<HeadContent>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
+    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet" />
+</HeadContent>
+
+<AuthorizeView Roles="@Roles.AdminGeneral">
+    <Authorized>
+        <div class="cm-page">
+            <header class="cm-topbar">
+                <button type="button" class="cm-back" @onclick='() => Nav.NavigateTo("/admin/dashboard")'>
+                    <i class="ph ph-arrow-left"></i> Volver al Panel Maestro
+                </button>
+                <span class="cm-badge">Administrador Principal</span>
+            </header>
+
+            <main class="cm-main">
+                <section class="cm-card">
+                    <span class="cm-eyebrow">Operaciones masivas · Excel y CSV</span>
+                    <h1>Carga Masiva de Datos</h1>
+                    <p class="cm-sub">
+                        Importa municipios, sitios turísticos o establecimientos comerciales desde Excel (<code>.xlsx</code>) o <code>.csv</code>.
+                        Los registros existentes con el mismo nombre se actualizan automáticamente.
+                    </p>
+
+                    <div class="cm-paso">
+                        <label class="cm-label">1. ¿Qué deseas importar?</label>
+                        <div class="cm-tabs" role="radiogroup">
+                            <button type="button" class="cm-tab @(tipo == "municipios" ? "activo" : "")" @onclick='() => SeleccionarTipo("municipios")'>
+                                <i class="ph ph-buildings"></i> Municipios
+                            </button>
+                            <button type="button" class="cm-tab @(tipo == "sitios" ? "activo" : "")" @onclick='() => SeleccionarTipo("sitios")'>
+                                <i class="ph ph-mountains"></i> Sitios Turísticos
+                            </button>
+                            <button type="button" class="cm-tab @(tipo == "negocios" ? "activo" : "")" @onclick='() => SeleccionarTipo("negocios")'>
+                                <i class="ph ph-storefront"></i> Comercios / Negocios
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="cm-paso cm-plantilla-box">
+                        <div>
+                            <strong>2. Descarga la plantilla oficial (.xlsx)</strong>
+                            <p class="cm-ayuda">Incluye los encabezados exactos y una fila de ejemplo para <b>@EtiquetaTipo</b>.</p>
+                        </div>
+                        <button type="button" class="cm-btn-sec" disabled="@descargando" @onclick="DescargarPlantillaAsync">
+                            <i class="ph ph-microsoft-excel-logo"></i>
+                            @(descargando ? "Generando..." : "Descargar plantilla Excel")
+                        </button>
+                    </div>
+
+                    <div class="cm-paso">
+                        <label class="cm-label">3. Sube tu archivo diligenciado (.xlsx o .csv)</label>
+                        <div class="cm-upload-box">
+                            <InputFile OnChange="AlElegirArchivo" accept=".xlsx,.csv" />
+                            @if (archivo is not null)
+                            {
+                                <span class="cm-archivo-nombre"><i class="ph-fill ph-file-xls"></i> @archivo.Name (@((archivo.Size / 1024.0).ToString("0.0")) KB)</span>
+                            }
+                        </div>
+                    </div>
+
+                    <div class="cm-acciones">
+                        <button type="button" class="cm-btn-pri" disabled="@(archivo is null || procesando)" @onclick="ImportarAsync">
+                            <i class="ph @(procesando ? "ph-spinner" : "ph-upload-simple")"></i>
+                            @(procesando ? "Procesando archivo..." : $"Importar {EtiquetaTipo}")
+                        </button>
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(error))
+                    {
+                        <div class="cm-alerta error"><i class="ph ph-warning-circle"></i> @error</div>
+                    }
+
+                    @if (resultado is not null)
+                    {
+                        <div class="cm-resultado">
+                            <h3>Resultado de la importación (@resultado.Tipo)</h3>
+                            <div class="cm-kpis">
+                                <div><strong>@resultado.TotalFilas</strong><span>Filas leídas</span></div>
+                                <div class="ok"><strong>@resultado.Insertados</strong><span>Nuevos creados</span></div>
+                                <div class="upd"><strong>@resultado.Actualizados</strong><span>Actualizados</span></div>
+                                <div class="err"><strong>@resultado.Errores.Count</strong><span>Con error</span></div>
+                            </div>
+
+                            @if (resultado.Errores.Count > 0)
+                            {
+                                <div class="cm-errores-lista">
+                                    <h4>Detalle de filas omitidas:</h4>
+                                    <ul>
+                                        @foreach (var e in resultado.Errores)
+                                        {
+                                            <li><strong>Fila @e.Fila:</strong> @e.Motivo</li>
+                                        }
+                                    </ul>
+                                </div>
+                            }
+                        </div>
+                    }
+                </section>
+            </main>
+        </div>
+    </Authorized>
+    <NotAuthorized>
+        <AccesoRestringido />
+    </NotAuthorized>
+</AuthorizeView>
+
+<style>
+    .cm-page { min-height: 100vh; background: #FBF9F5; font-family: 'Montserrat', sans-serif; color: #1E2B25; }
+    .cm-topbar { display: flex; justify-content: space-between; align-items: center; padding: 1rem 2rem; background: #213B31; color: #F7F1E3; }
+    .cm-back { background: transparent; border: 1px solid rgba(224,169,77,.45); color: #F7F1E3; padding: .45rem .9rem; border-radius: 8px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+    .cm-badge { background: rgba(224,169,77,.2); color: #E0A94D; padding: .35rem .8rem; border-radius: 999px; font-size: .8rem; font-weight: 700; }
+    .cm-main { max-width: 860px; margin: 2.5rem auto; padding: 0 1.25rem; }
+    .cm-card { background: #fff; border: 1px solid #E4DEC8; border-radius: 18px; padding: 2rem; box-shadow: 0 12px 30px rgba(33,59,49,.07); }
+    .cm-eyebrow { font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: #9E5B3D; }
+    .cm-card h1 { font-family: 'Cormorant Garamond', serif; font-size: 2.2rem; margin: .25rem 0 .5rem; color: #213B31; }
+    .cm-sub { color: #5A6961; font-size: .92rem; margin-bottom: 1.5rem; }
+    .cm-paso { margin-bottom: 1.4rem; }
+    .cm-label { display: block; font-weight: 700; font-size: .9rem; margin-bottom: .6rem; color: #213B31; }
+    .cm-tabs { display: flex; gap: .6rem; flex-wrap: wrap; }
+    .cm-tab { border: 1px solid #D8D2BE; background: #FBF9F5; padding: .6rem 1rem; border-radius: 10px; cursor: pointer; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; color: #213B31; }
+    .cm-tab.activo { background: #213B31; color: #E0A94D; border-color: #213B31; }
+    .cm-plantilla-box { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; background: #FBF8F1; border: 1px dashed #D9A441; border-radius: 12px; padding: 1rem 1.2rem; }
+    .cm-ayuda { margin: .25rem 0 0; font-size: .82rem; color: #5A6961; }
+    .cm-upload-box { border: 1.5px dashed #C7BFA7; border-radius: 12px; padding: 1rem; background: #FBF9F5; display: flex; flex-direction: column; gap: .5rem; }
+    .cm-archivo-nombre { font-size: .85rem; color: #213B31; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
+    .cm-btn-pri { background: #213B31; color: #E0A94D; border: none; border-radius: 10px; padding: .75rem 1.4rem; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
+    .cm-btn-pri:disabled { opacity: .55; cursor: not-allowed; }
+    .cm-btn-sec { background: #fff; color: #213B31; border: 1px solid #213B31; border-radius: 10px; padding: .55rem 1rem; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+    .cm-alerta.error { margin-top: 1rem; padding: .85rem 1rem; border-radius: 10px; background: #FDECEA; color: #9F2B21; font-size: .88rem; display: flex; align-items: center; gap: 8px; }
+    .cm-resultado { margin-top: 1.6rem; border-top: 1px solid #E4DEC8; padding-top: 1.4rem; }
+    .cm-resultado h3 { font-size: 1.05rem; margin-bottom: .9rem; color: #213B31; }
+    .cm-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: .75rem; }
+    .cm-kpis > div { background: #FBF9F5; border: 1px solid #E4DEC8; border-radius: 10px; padding: .8rem; text-align: center; }
+    .cm-kpis strong { display: block; font-size: 1.4rem; color: #213B31; }
+    .cm-kpis .ok strong { color: #2E6B36; }
+    .cm-kpis .upd strong { color: #9E5B3D; }
+    .cm-kpis .err strong { color: #A33A2B; }
+    .cm-kpis span { font-size: .78rem; color: #5A6961; }
+    .cm-errores-lista { margin-top: 1rem; background: #FFF5F4; border: 1px solid #F2C5BF; border-radius: 10px; padding: .9rem 1.1rem; font-size: .85rem; }
+    .cm-errores-lista ul { margin: .4rem 0 0; padding-left: 1.2rem; }
+</style>
+
+@code {
+    private string tipo = "municipios";
+    private IBrowserFile? archivo;
+    private bool descargando;
+    private bool procesando;
+    private string? error;
+    private ResultadoCargaMasivaClientDto? resultado;
+
+    private string EtiquetaTipo => tipo switch
+    {
+        "sitios" => "Sitios Turísticos",
+        "negocios" => "Comercios / Negocios",
+        _ => "Municipios"
+    };
+
+    private void SeleccionarTipo(string nuevo)
+    {
+        tipo = nuevo;
+        resultado = null;
+        error = null;
+    }
+
+    private void AlElegirArchivo(InputFileChangeEventArgs e)
+    {
+        archivo = e.File;
+        error = null;
+        resultado = null;
+    }
+
+    private async Task DescargarPlantillaAsync()
+    {
+        descargando = true;
+        error = await CargaService.DescargarPlantillaAsync(tipo);
+        descargando = false;
+    }
+
+    private async Task ImportarAsync()
+    {
+        if (archivo is null) return;
+        procesando = true;
+        error = null;
+        var (res, err) = await CargaService.ImportarAsync(tipo, archivo);
+        resultado = res;
+        error = err;
+        procesando = false;
+    }
+}

@@ -35,4 +35,12 @@ public interface IVisibilidadService
 
     /// <summary>El reporte municipal en CSV (separador ';' para que Excel en español lo abra bien).</summary>
     string GenerarCsv(ReporteMunicipalDto reporte);
+
+    byte[] GenerarExcelMunicipal(ReporteMunicipalDto reporte);
+
+    byte[] GenerarWordMunicipal(ReporteMunicipalDto reporte);
+
+    byte[] GenerarExcelGeneral(ResumenGeneralDto resumen);
+
+    byte[] GenerarWordGeneral(ResumenGeneralDto resumen);
 }

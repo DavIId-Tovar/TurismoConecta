@@ -132,7 +132,12 @@
         margin-bottom: 0.4rem;
     }
 
-.input-editorial, .textarea-editorial {
+::deep .input-editorial,
+::deep .textarea-editorial,
+.input-editorial,
+.textarea-editorial {
+    width: 100%;
+    box-sizing: border-box;
     padding: 0.75rem 1rem;
     border: 1.5px solid #d4ded7;
     border-radius: 8px;
@@ -142,11 +147,15 @@
     background: #fff;
 }
 
-    .input-editorial:focus, .textarea-editorial:focus {
+    ::deep .input-editorial:focus,
+    ::deep .textarea-editorial:focus,
+    .input-editorial:focus,
+    .textarea-editorial:focus {
         outline: none;
         border-color: #2d6a4f;
     }
 
+    ::deep .input-editorial:disabled,
     .input-editorial:disabled {
         background: #f1f5f3;
         cursor: not-allowed;

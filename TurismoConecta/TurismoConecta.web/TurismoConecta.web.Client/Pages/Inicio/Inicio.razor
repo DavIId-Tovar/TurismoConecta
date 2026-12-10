@@ -1030,7 +1030,7 @@
             Roles.AdminGeneral => "/admin/dashboard",
             Roles.AdminMunicipio => "/municipio/dashboard",
             Roles.AdminEstablecimiento => "/comercio/dashboard",
-            _ => "/perfil"
+            _ => "/panel"   // Turista → su panel de viaje (itinerario activo, mapa y Cóndor)
         };
 
         Nav.NavigateTo(destino);

@@ -99,6 +99,76 @@
         cursor: wait;
     }
 
+    .mapa-btn.mapa-btn-activo {
+        background: #B4432D;
+        border-color: #B4432D;
+        color: #FFFDF8;
+    }
+
+.mapa-guia-card {
+    background: #FBF8F1;
+    border: 1px solid #D9A441;
+    border-left: 5px solid #213B31;
+    border-radius: 14px;
+    padding: 0.9rem 1.1rem;
+    box-shadow: 0 8px 20px rgba(33,59,49,.08);
+}
+
+.mapa-guia-card.alerta-500m {
+    border-left-color: #B4432D;
+    background: #FFF6F3;
+}
+
+.mapa-guia-cabecera {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 0.4rem;
+}
+
+.mapa-guia-badge {
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: #213B31;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.mapa-guia-dist {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: #9E5B3D;
+}
+
+.mapa-guia-texto {
+    margin: 0 0 0.55rem;
+    font-size: 0.9rem;
+    color: #1E2B25;
+    line-height: 1.45;
+}
+
+.mapa-guia-pie {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 0.78rem;
+}
+
+.mapa-guia-sitios { color: #5A6961; }
+
+.mapa-guia-link {
+    color: #213B31;
+    font-weight: 700;
+    text-decoration: underline;
+}
+
 .mapa-btn-claro {
     background: transparent;
     color: #213B31;

@@ -382,6 +382,18 @@ public class VisibilidadService : IVisibilidadService
         return sb.ToString();
     }
 
+    public byte[] GenerarExcelMunicipal(ReporteMunicipalDto reporte) =>
+        TurismoConecta.api.Services.Exportacion.DocumentosOfficeHelper.ReporteMunicipalAExcel(reporte);
+
+    public byte[] GenerarWordMunicipal(ReporteMunicipalDto reporte) =>
+        TurismoConecta.api.Services.Exportacion.DocumentosOfficeHelper.ReporteMunicipalAWord(reporte);
+
+    public byte[] GenerarExcelGeneral(ResumenGeneralDto resumen) =>
+        TurismoConecta.api.Services.Exportacion.DocumentosOfficeHelper.ReporteGeneralAExcel(resumen);
+
+    public byte[] GenerarWordGeneral(ResumenGeneralDto resumen) =>
+        TurismoConecta.api.Services.Exportacion.DocumentosOfficeHelper.ReporteGeneralAWord(resumen);
+
     /// <summary>Escapa ; " y saltos de línea, y evita que Excel ejecute fórmulas (=, +, -, @).</summary>
     private static string Celda(object? valor)
     {

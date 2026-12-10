@@ -247,13 +247,139 @@ window.mapaViaje = (function () {
         });
     }
 
+    function rumboEntre(lat1, lng1, lat2, lng2) {
+        const toRad = g => g * Math.PI / 180;
+        const r1 = toRad(lat1), r2 = toRad(lat2), dl = toRad(lng2 - lng1);
+        const y = Math.sin(dl) * Math.cos(r2);
+        const x = Math.cos(r1) * Math.sin(r2) - Math.sin(r1) * Math.cos(r2) * Math.cos(dl);
+        return ((Math.atan2(y, x) * 180 / Math.PI) + 360) % 360;
+    }
+
+    function actualizarPinYo(estado, lat, lng) {
+        if (!estado) return;
+        if (estado.pinYo) estado.pinYo.setLatLng([lat, lng]);
+        else estado.pinYo = L.marker([lat, lng], { icon: iconoYo(), zIndexOffset: 2000 })
+            .bindTooltip('Estás aquí', { direction: 'top', offset: [0, -10] })
+            .addTo(estado.mapa);
+    }
+
+    function iniciarSeguimiento(idElemento, dotNetRef, metodo) {
+        const estado = mapas.get(idElemento);
+        if (!estado || !('geolocation' in navigator)) return false;
+        detenerSeguimiento(idElemento);
+
+        estado.ultimoPunto = null;
+        estado.watchId = navigator.geolocation.watchPosition(
+            pos => {
+                const lat = pos.coords.latitude;
+                const lng = pos.coords.longitude;
+                let heading = pos.coords.heading;
+                if ((heading == null || Number.isNaN(heading)) && estado.ultimoPunto) {
+                    heading = rumboEntre(estado.ultimoPunto.lat, estado.ultimoPunto.lng, lat, lng);
+                }
+                estado.ultimoPunto = { lat, lng };
+                actualizarPinYo(estado, lat, lng);
+                estado.mapa.panTo([lat, lng]);
+                dotNetRef.invokeMethodAsync(metodo, lat, lng, heading ?? null);
+            },
+            err => console.warn('[MapaViaje GPS]', err),
+            { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+        );
+        return true;
+    }
+
+    function detenerSeguimiento(idElemento) {
+        const estado = mapas.get(idElemento);
+        if (!estado) return;
+        if (estado.watchId != null && 'geolocation' in navigator) {
+            navigator.geolocation.clearWatch(estado.watchId);
+            estado.watchId = null;
+        }
+        if (estado.simTimer != null) {
+            clearInterval(estado.simTimer);
+            estado.simTimer = null;
+        }
+    }
+
+    function iniciarSimulacion(idElemento, puntos, dotNetRef, metodo, geometria) {
+        const estado = mapas.get(idElemento);
+        if (!estado || !puntos || puntos.length === 0) return false;
+        detenerSeguimiento(idElemento);
+
+        // Si tenemos la geometría real de la carretera, muestreamos puntos a lo largo de la vía verídica
+        const pasos = [];
+        if (geometria && geometria.length > 1) {
+            const maxPasos = Math.min(28, Math.max(10, puntos.length * 6));
+            const salto = Math.max(1, Math.floor(geometria.length / maxPasos));
+            for (let i = 0; i < geometria.length; i += salto) {
+                const act = geometria[i];
+                const sig = geometria[Math.min(i + salto, geometria.length - 1)];
+                const ant = geometria[Math.max(i - salto, 0)];
+                pasos.push({
+                    lat: act[0],
+                    lng: act[1],
+                    heading: i + salto < geometria.length
+                        ? rumboEntre(act[0], act[1], sig[0], sig[1])
+                        : rumboEntre(ant[0], ant[1], act[0], act[1])
+                });
+            }
+            const ult = geometria[geometria.length - 1];
+            const pen = geometria[geometria.length - 2];
+            pasos.push({ lat: ult[0], lng: ult[1], heading: rumboEntre(pen[0], pen[1], ult[0], ult[1]) });
+        } else {
+            for (let i = 0; i < puntos.length; i++) {
+                const actual = puntos[i];
+                if (i > 0) {
+                    const prev = puntos[i - 1];
+                    pasos.push({
+                        lat: (prev.lat + actual.lat) / 2,
+                        lng: (prev.lng + actual.lng) / 2,
+                        heading: rumboEntre(prev.lat, prev.lng, actual.lat, actual.lng)
+                    });
+                    pasos.push({
+                        lat: actual.lat - 0.0025,
+                        lng: actual.lng - 0.0018,
+                        heading: rumboEntre(prev.lat, prev.lng, actual.lat, actual.lng)
+                    });
+                }
+                const next = puntos[Math.min(i + 1, puntos.length - 1)];
+                const prevH = i > 0 ? puntos[i - 1] : actual;
+                pasos.push({
+                    lat: actual.lat,
+                    lng: actual.lng,
+                    heading: i + 1 < puntos.length
+                        ? rumboEntre(actual.lat, actual.lng, next.lat, next.lng)
+                        : rumboEntre(prevH.lat, prevH.lng, actual.lat, actual.lng)
+                });
+            }
+        }
+
+        let idx = 0;
+        const emitir = () => {
+            if (idx >= pasos.length) {
+                detenerSeguimiento(idElemento);
+                dotNetRef.invokeMethodAsync('SimulacionFinalizada');
+                return;
+            }
+            const p = pasos[idx++];
+            actualizarPinYo(estado, p.lat, p.lng);
+            estado.mapa.panTo([p.lat, p.lng]);
+            dotNetRef.invokeMethodAsync(metodo, p.lat, p.lng, p.heading);
+        };
+
+        emitir();
+        estado.simTimer = setInterval(emitir, 4000);
+        return true;
+    }
+
     function destruir(idElemento) {
         const estado = mapas.get(idElemento);
         if (!estado) return;
+        detenerSeguimiento(idElemento);
         if (estado.observador) estado.observador.disconnect();
         estado.mapa.remove();
         mapas.delete(idElemento);
     }
 
-    return { dibujar, negocios, miUbicacion, destruir };
+    return { dibujar, negocios, miUbicacion, iniciarSeguimiento, detenerSeguimiento, iniciarSimulacion, destruir };
 })();

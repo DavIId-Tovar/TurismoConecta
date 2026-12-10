@@ -40,6 +40,7 @@ RegistrarApi<RecomendacionApiService>();
 RegistrarApi<AlertaApiService>();
 RegistrarApi<VisibilidadApiService>();
 RegistrarApi<VerificacionCorreoApiService>();
+RegistrarApi<CargaMasivaApiService>();
 
 // Cóndor Guía: recuerda en qué municipio / itinerario está el usuario para dar contexto al chat
 builder.Services.AddScoped<CondorGuiaStateService>();

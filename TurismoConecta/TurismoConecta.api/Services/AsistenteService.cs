@@ -717,7 +717,7 @@ public class AsistenteService : IAsistenteService
         {
             if (proveedor.Equals("Gemini", StringComparison.OrdinalIgnoreCase))
             {
-                var modelo = _config["AsistenteIA:Modelo"] ?? "gemini-2.5-flash";
+                var modelo = _config["AsistenteIA:Modelo"] ?? "gemini-3.5-flash-lite"; // gemini-2.5-flash ya no se da a claves nuevas (404)
                 // La clave va en cabecera, no en la URL: la URL sale en los logs de HttpClient
                 var url = $"https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent";
 

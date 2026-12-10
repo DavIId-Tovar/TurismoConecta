@@ -15,6 +15,10 @@ public interface IExportarItinerarioService
 
     byte[] GenerarPdf(ItinerarioExportable itinerario);
 
+    byte[] GenerarExcel(ItinerarioExportable itinerario);
+
+    byte[] GenerarWord(ItinerarioExportable itinerario);
+
     /// <summary>Archivo .ics; null si el itinerario no tiene fechas.</summary>
     string? GenerarIcs(ItinerarioExportable itinerario);
 
@@ -61,6 +65,10 @@ public class ExportarItinerarioService : IExportarItinerarioService
     }
 
     public byte[] GenerarPdf(ItinerarioExportable itinerario) => new ItinerarioPdf(itinerario).Generar();
+
+    public byte[] GenerarExcel(ItinerarioExportable itinerario) => DocumentosOfficeHelper.ItinerarioAExcel(itinerario);
+
+    public byte[] GenerarWord(ItinerarioExportable itinerario) => DocumentosOfficeHelper.ItinerarioAWord(itinerario);
 
     public string? GenerarIcs(ItinerarioExportable itinerario) =>
         itinerario.TieneFechas ? ItinerarioIcs.Generar(itinerario, DateTime.UtcNow) : null;

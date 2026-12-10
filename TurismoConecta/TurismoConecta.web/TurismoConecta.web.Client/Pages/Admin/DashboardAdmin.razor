@@ -58,6 +58,10 @@
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
                             <span>Itinerarios</span>
                         </a>
+                        <a href="/admin/carga-masiva" class="dash-nav-link">
+                            <i class="ph ph-upload-simple" aria-hidden="true"></i>
+                            <span>Carga Masiva</span>
+                        </a>
                     </nav>
 
                     <div class="dash-topbar-right">
@@ -420,6 +424,16 @@
                                         <div class="acceso-info">
                                             <h4>Itinerarios de Viaje</h4>
                                             <p>Explora y gestiona rutas turísticas generadas</p>
+                                        </div>
+                                    </div>
+
+                                    <div class="acceso-card-editorial" @onclick='() => Nav.NavigateTo("/admin/carga-masiva")'>
+                                        <div class="acceso-ico-box">
+                                            <i class="ph ph-file-xls" style="font-size:18px;" aria-hidden="true"></i>
+                                        </div>
+                                        <div class="acceso-info">
+                                            <h4>Carga Masiva (Excel/CSV)</h4>
+                                            <p>Importa pueblos, sitios turísticos y comercios en lote</p>
                                         </div>
                                     </div>
                                 </div>

@@ -52,7 +52,7 @@
                                 <i class="@IconoTipo(item.Codigo)"></i>
                             </span>
                             <span class="campana-item-texto">
-                                <span>@item.Mensaje</span>
+                                <span>@LimpiarMensaje(item.Mensaje)</span>
                                 <small>@TiempoRelativo(item.FechaCreacion)</small>
                             </span>
                             @if (!item.Leida)
@@ -102,6 +102,25 @@
             abierta = false;
             Nav.NavigateTo("/comercio/dashboard");
         }
+        // Aviso GPS de próxima parada → redirige directo a los lugares turísticos del municipio
+        else if (notificacion.Codigo == CodigosNotificacion.ProximidadRuta)
+        {
+            var destino = ExtraerDestinoMunicipio(notificacion.Mensaje);
+            if (!string.IsNullOrWhiteSpace(destino))
+            {
+                abierta = false;
+                Nav.NavigateTo(destino);
+            }
+        }
+    }
+
+    private static string LimpiarMensaje(string mensaje) =>
+        System.Text.RegularExpressions.Regex.Replace(mensaje ?? "", @"\s*\(/municipios/\d+(?:#[^\s)]+)?\)", "").Trim();
+
+    private static string? ExtraerDestinoMunicipio(string mensaje)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(mensaje ?? "", @"/municipios/\d+(?:#[^\s)]+)?");
+        return m.Success ? m.Value : null;
     }
 
     private Task MarcarTodas() => Notif.MarcarTodasLeidasAsync();
@@ -118,6 +137,7 @@
         CodigosNotificacion.ReseñaNueva => "ph-fill ph-star",
         CodigosNotificacion.ReseñaRespondida => "ph-fill ph-chat-circle-text",
         CodigosNotificacion.AlertaMunicipal => "ph-fill ph-warning",
+        CodigosNotificacion.ProximidadRuta => "ph-fill ph-compass",
         _ => "ph ph-bell"
     };
 

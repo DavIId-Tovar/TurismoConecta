@@ -91,11 +91,63 @@ namespace TurismoConecta.api.Controllers
             return File(bytes, "text/csv; charset=utf-8", nombre);
         }
 
+        // GET api/visibilidad/municipio/5/excel?dias=30   → Excel (.xlsx)
+        [HttpGet("municipio/{idMunicipio:int}/excel")]
+        [Authorize(Roles = Roles.GeneralOMunicipio)]
+        public async Task<IActionResult> ReporteExcel(int idMunicipio, [FromQuery] int dias = 30, CancellationToken ct = default)
+        {
+            var (resultado, reporte) = await _servicio.ReporteMunicipalAsync(idMunicipio, Solicitante, dias, ct);
+            if (resultado == ResultadoVisibilidad.SinPermiso)
+                return StatusCode(StatusCodes.Status403Forbidden, new { mensaje = "Solo puedes descargar el reporte de tu municipio." });
+            if (reporte is null) return NotFound(new { mensaje = "El municipio no existe." });
+
+            var bytes = _servicio.GenerarExcelMunicipal(reporte);
+            var nombre = $"reporte-{Slug(reporte.NombreMunicipio)}-{reporte.Periodo.Hasta:yyyy-MM-dd}.xlsx";
+            return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", nombre);
+        }
+
+        // GET api/visibilidad/municipio/5/word?dias=30   → Word (.docx)
+        [HttpGet("municipio/{idMunicipio:int}/word")]
+        [Authorize(Roles = Roles.GeneralOMunicipio)]
+        public async Task<IActionResult> ReporteWord(int idMunicipio, [FromQuery] int dias = 30, CancellationToken ct = default)
+        {
+            var (resultado, reporte) = await _servicio.ReporteMunicipalAsync(idMunicipio, Solicitante, dias, ct);
+            if (resultado == ResultadoVisibilidad.SinPermiso)
+                return StatusCode(StatusCodes.Status403Forbidden, new { mensaje = "Solo puedes descargar el reporte de tu municipio." });
+            if (reporte is null) return NotFound(new { mensaje = "El municipio no existe." });
+
+            var bytes = _servicio.GenerarWordMunicipal(reporte);
+            var nombre = $"reporte-{Slug(reporte.NombreMunicipio)}-{reporte.Periodo.Hasta:yyyy-MM-dd}.docx";
+            return File(bytes, "application/vnd.openxmlformats-officedocument.wordprocessingml.document", nombre);
+        }
+
         // GET api/visibilidad/general?dias=30   → comparativo de todos los municipios
         [HttpGet("general")]
         [Authorize(Roles = Roles.AdminGeneral)]
         public async Task<IActionResult> General([FromQuery] int dias = 30, CancellationToken ct = default) =>
             Ok(await _servicio.ResumenGeneralAsync(dias, ct));
+
+        // GET api/visibilidad/general/excel?dias=30
+        [HttpGet("general/excel")]
+        [Authorize(Roles = Roles.AdminGeneral)]
+        public async Task<IActionResult> GeneralExcel([FromQuery] int dias = 30, CancellationToken ct = default)
+        {
+            var resumen = await _servicio.ResumenGeneralAsync(dias, ct);
+            var bytes = _servicio.GenerarExcelGeneral(resumen);
+            return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                $"reporte-boyaca-{resumen.Periodo.Hasta:yyyy-MM-dd}.xlsx");
+        }
+
+        // GET api/visibilidad/general/word?dias=30
+        [HttpGet("general/word")]
+        [Authorize(Roles = Roles.AdminGeneral)]
+        public async Task<IActionResult> GeneralWord([FromQuery] int dias = 30, CancellationToken ct = default)
+        {
+            var resumen = await _servicio.ResumenGeneralAsync(dias, ct);
+            var bytes = _servicio.GenerarWordGeneral(resumen);
+            return File(bytes, "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                $"reporte-boyaca-{resumen.Periodo.Hasta:yyyy-MM-dd}.docx");
+        }
 
         /// <summary>"Villa de Leyva" → "villa-de-leyva" (nombre de archivo sin tildes ni espacios).</summary>
         private static string Slug(string texto)

@@ -204,6 +204,18 @@ namespace TurismoConecta.api.Controllers
                     return File(_exportar.GenerarPdf(itinerario), "application/pdf",
                         _exportar.NombreArchivo(itinerario, "pdf"));
 
+                case "xlsx":
+                case "excel":
+                    return File(_exportar.GenerarExcel(itinerario),
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        _exportar.NombreArchivo(itinerario, "xlsx"));
+
+                case "docx":
+                case "word":
+                    return File(_exportar.GenerarWord(itinerario),
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        _exportar.NombreArchivo(itinerario, "docx"));
+
                 case "ics":
                     var ics = _exportar.GenerarIcs(itinerario);
                     if (ics is null)
@@ -212,7 +224,7 @@ namespace TurismoConecta.api.Controllers
                         _exportar.NombreArchivo(itinerario, "ics"));
 
                 default:
-                    return BadRequest(new { mensaje = "Formato no soportado. Usa pdf o ics." });
+                    return BadRequest(new { mensaje = "Formato no soportado. Usa pdf, xlsx, docx o ics." });
             }
         }
 

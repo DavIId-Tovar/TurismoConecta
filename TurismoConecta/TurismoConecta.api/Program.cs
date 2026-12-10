@@ -110,6 +110,9 @@ builder.Services.AddScoped<INotificacionService, NotificacionService>();
 builder.Services.AddScoped<IAlertaService, AlertaService>();
 builder.Services.AddScoped<IVisibilidadService, VisibilidadService>();
 
+// Carga masiva (Excel/CSV) del Administrador General
+builder.Services.AddScoped<ICargaMasivaService, CargaMasivaService>();
+
 // Cóndor Guía (chat con IA): la clave del proveedor va en user-secrets (AsistenteIA:ApiKey), nunca en appsettings
 builder.Services.AddHttpClient<IAsistenteService, AsistenteService>(cliente =>
 {
