@@ -25,5 +25,8 @@ namespace TurismoConecta.api.Constants
         public const string ItinerarioInvitacion = "ITINERARIO_INVITACION";
         public const string ItinerarioEditado = "ITINERARIO_EDITADO";
 
+        // Guía GPS en ruta de Cóndor Guía: aviso al acercarse a un municipio (NotificacionService crea el tipo si no existe)
+        public const string ProximidadRuta = "PROXIMIDAD_RUTA";
+
     }
 }

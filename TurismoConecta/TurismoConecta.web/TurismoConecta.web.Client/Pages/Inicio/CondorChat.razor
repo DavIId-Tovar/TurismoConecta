@@ -1,11 +1,17 @@
-﻿@using TurismoConecta.web.Client.Pages
+﻿@using System.Security.Claims
+@using TurismoConecta.web.Client.Constants
 @using TurismoConecta.web.Client.Services
+@implements IDisposable
 @inject AsistenteApiService Asistente
+@inject CondorGuiaStateService GuiaState
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager Nav
+@inject IJSRuntime JS
 
 <div class="condor-widget">
     @if (abierto)
     {
-        <div class="condor-panel">
+        <div class="condor-panel" role="dialog" aria-label="Cóndor Guía">
             <div class="condor-header">
                 <svg viewBox="0 0 100 100" class="condor-icono-chico">
                     <circle cx="50" cy="50" r="48" class="condor-fondo" />
@@ -14,30 +20,72 @@
                 </svg>
                 <div>
                     <strong>Cóndor Guía</strong>
-                    <span>Tu asistente de Boyacá</span>
+                    <span>@(GuiaState.MunicipioActual is not null ? $"{EtiquetaRol} · {GuiaState.MunicipioActual}" : $"{EtiquetaRol} · TurismoConecta")</span>
                 </div>
-                <button class="condor-cerrar" @onclick="() => abierto = false">✕</button>
+                <div class="condor-header-acciones">
+                    <button type="button"
+                            class="condor-voz-btn @(vozActiva ? "activa" : "")"
+                            title="@(vozActiva ? "Silenciar voz" : "Activar guía por voz")"
+                            @onclick="AlternarVoz">
+                        <i class="ph @(vozActiva ? "ph-speaker-high" : "ph-speaker-slash")" aria-hidden="true"></i>
+                    </button>
+                    <button type="button" class="condor-cerrar" @onclick="() => abierto = false" title="Cerrar">✕</button>
+                </div>
             </div>
 
             <div class="condor-mensajes">
                 @foreach (var m in mensajes)
                 {
-                    <div class="burbuja @(m.Rol == "user" ? "burbuja-usuario" : "burbuja-condor")">@m.Contenido</div>
+                    <div class="burbuja-wrap @(m.Rol == "user" ? "usuario" : "condor")">
+                        <div class="burbuja @(m.Rol == "user" ? "burbuja-usuario" : "burbuja-condor")">@Formatear(m.Contenido)</div>
+                        @if (m.Rol != "user" && m.Sugerencias is { Count: > 0 })
+                        {
+                            <div class="condor-chips">
+                                @foreach (var s in m.Sugerencias)
+                                {
+                                    <button type="button" class="condor-chip" @onclick="() => IrAMunicipio(s.UrlDestino)">
+                                        <i class="ph ph-map-pin"></i> @s.Nombre
+                                    </button>
+                                }
+                            </div>
+                        }
+                    </div>
                 }
                 @if (cargando)
                 {
-                    <div class="burbuja burbuja-condor burbuja-cargando">Volando por el páramo...</div>
+                    <div class="burbuja burbuja-condor burbuja-cargando">Escribiendo respuesta...</div>
                 }
             </div>
 
-            <form class="condor-form" @onsubmit="Enviar">
-                <input @bind="entrada" @bind:event="oninput" placeholder="Pregúntame por un pueblo o plan..." />
-                <button type="submit" disabled="@cargando">➤</button>
+            <div class="condor-atajos">
+                @foreach (var atajo in AtajosSegunRol())
+                {
+                    <button type="button" disabled="@cargando" @onclick="() => PreguntarRapido(atajo.Pregunta)">@atajo.Etiqueta</button>
+                }
+            </div>
+
+            <form class="condor-form" @onsubmit="Enviar" @onsubmit:preventDefault>
+                @if (soportaMicrofono)
+                {
+                    <button type="button"
+                            class="condor-mic-btn @(escuchando ? "escuchando" : "")"
+                            title="Hablar por micrófono"
+                            disabled="@cargando"
+                            @onclick="EscucharVozAsync">
+                        <i class="ph ph-microphone" aria-hidden="true"></i>
+                    </button>
+                }
+                <input @bind="entrada" @bind:event="oninput" placeholder="Conversa conmigo o pregunta lo que quieras..." />
+                <button type="submit" disabled="@cargando" title="Enviar">➤</button>
             </form>
         </div>
     }
 
-    <button class="condor-boton" @onclick="() => abierto = !abierto">
+    <button type="button" class="condor-boton" @onclick="AlternarPanel" title="Abrir Cóndor Guía">
+        @if (mensajesNuevos > 0 && !abierto)
+        {
+            <span class="condor-badge">@mensajesNuevos</span>
+        }
         <svg viewBox="0 0 100 100" class="condor-icono">
             <circle cx="50" cy="50" r="48" class="condor-fondo" />
             <path d="M50 25 L65 55 L50 48 L35 55 Z" class="condor-pico" />
@@ -47,13 +95,228 @@
 </div>
 
 @code {
+    /// <summary>
+    /// Muestra **negrita** y saltos de línea de la respuesta. Primero se escapa todo el HTML
+    /// (el texto viene de la IA o del usuario), así que solo pasan &lt;strong&gt; y &lt;br&gt;.
+    /// </summary>
+    private static MarkupString Formatear(string? texto)
+    {
+        var seguro = System.Net.WebUtility.HtmlEncode(texto ?? "");
+        seguro = System.Text.RegularExpressions.Regex.Replace(seguro, @"\*\*(.+?)\*\*", "<strong>$1</strong>");
+        return new MarkupString(seguro.Replace("\n", "<br />"));
+    }
+
+    [Parameter] public int? IdItinerario { get; set; }
+    [Parameter] public string? MunicipioActual { get; set; }
+
     private bool abierto = false;
     private bool cargando = false;
+    private bool vozActiva = true;
+    private bool soportaMicrofono = false;
+    private bool escuchando = false;
+    private int mensajesNuevos = 0;
     private string entrada = "";
-    private List<TurnoChat> mensajes = new()
+    private string? rolUsuario;
+    private string? nombreUsuario;
+    private DotNetObjectReference<CondorChat>? _selfRef;
+
+    private List<TurnoChat> mensajes = new();
+
+    private string EtiquetaRol => rolUsuario switch
     {
-        new TurnoChat { Rol = "assistant", Contenido = "¡Buenas! Soy el Cóndor Guía. ¿Qué tipo de plan buscas en Boyacá: naturaleza, historia, gastronomía?" }
+        Roles.AdminGeneral => "Admin Principal",
+        Roles.AdminMunicipio => "Admin Municipal",
+        Roles.AdminEstablecimiento => "Admin Comercio",
+        Roles.Usuario => "Viajero",
+        _ => "Visitante"
     };
+
+    protected override async Task OnInitializedAsync()
+    {
+        vozActiva = GuiaState.VozActiva;
+        if (IdItinerario.HasValue) GuiaState.IdItinerarioActivo = IdItinerario;
+        if (!string.IsNullOrWhiteSpace(MunicipioActual)) GuiaState.MunicipioActual = MunicipioActual;
+
+        GuiaState.AvisoRecibido += AlRecibirAvisoGuia;
+        GuiaState.EstadoCambiado += AlCambiarEstadoGuia;
+        AuthStateProvider.AuthenticationStateChanged += AlCambiarAutenticacion;
+
+        await ActualizarIdentidadAsync();
+        InicializarBienvenida();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            soportaMicrofono = await JS.InvokeAsync<bool>("condorVoz.soportaReconocimiento");
+            StateHasChanged();
+        }
+        catch { }
+    }
+
+    private async Task ActualizarIdentidadAsync()
+    {
+        try
+        {
+            var estado = await AuthStateProvider.GetAuthenticationStateAsync();
+            var user = estado.User;
+            if (user.Identity?.IsAuthenticated == true)
+            {
+                rolUsuario = user.FindFirst(ClaimTypes.Role)?.Value ?? user.FindFirst("role")?.Value;
+                nombreUsuario = user.FindFirst(ClaimTypes.Name)?.Value ?? user.Identity.Name;
+            }
+            else
+            {
+                rolUsuario = null;
+                nombreUsuario = null;
+            }
+        }
+        catch
+        {
+            rolUsuario = null;
+            nombreUsuario = null;
+        }
+    }
+
+    private void InicializarBienvenida()
+    {
+        if (mensajes.Count > 0) return;
+
+        var saludo = !string.IsNullOrWhiteSpace(nombreUsuario) ? $" {nombreUsuario}" : "";
+        var texto = rolUsuario switch
+        {
+            Roles.AdminGeneral => $"¡Hola{saludo}! Te reconozco como Administrador Principal. Podemos charlar sobre Boyacá, revisar pendientes, reportes o carga masiva.",
+            Roles.AdminMunicipio => $"¡Hola{saludo}! Te reconozco como Administrador Municipal. Puedo ayudarte con tu municipio, alertas, negocios o reportes.",
+            Roles.AdminEstablecimiento => $"¡Hola{saludo}! Te reconozco como Administrador de Comercio. Podemos hablar sobre tu establecimiento, reseñas o visibilidad.",
+            Roles.Usuario => $"¡Hola{saludo}! Qué gusto verte. Soy el Cóndor Guía: charlemos sobre Boyacá, te recomiendo lugares o te acompaño con GPS en tu ruta.",
+            _ => "¡Hola! Soy el Cóndor Guía. Podemos conversar sobre Boyacá, recomendarte pueblos o ayudarte a planear tu viaje."
+        };
+
+        mensajes.Add(new TurnoChat { Rol = "assistant", Contenido = texto });
+    }
+
+    private IEnumerable<(string Etiqueta, string Pregunta)> AtajosSegunRol()
+    {
+        if (GuiaState.MunicipioActual is not null)
+            yield return ($"Más de {GuiaState.MunicipioActual}", $"Dame más especificaciones de {GuiaState.MunicipioActual}");
+
+        switch (rolUsuario)
+        {
+            case Roles.AdminGeneral:
+                yield return ("Mi rol", "¿Qué puedo hacer con mi rol?");
+                yield return ("Estado general", "Hola, ¿cómo va la plataforma hoy?");
+                yield return ("Charlar", "¿Qué municipios destacan en Boyacá?");
+                break;
+            case Roles.AdminMunicipio:
+                yield return ("Mi municipio", "¿Qué puedo hacer en mi rol municipal?");
+                yield return ("Recomendaciones", "¿Qué buscan más los turistas en Boyacá?");
+                break;
+            case Roles.AdminEstablecimiento:
+                yield return ("Mi comercio", "¿Qué puedo hacer en mi panel de comercio?");
+                yield return ("Gastronomía", "Hablemos de gastronomía boyacense");
+                break;
+            default:
+                yield return ("¡Hola!", "Hola, ¿cómo estás?");
+                yield return ("Recomiéndame", "¿Qué pueblos me recomiendas según mis gustos?");
+                yield return ("¿Qué ropa llevo?", "¿Qué clima hace y qué ropa debería llevar a Boyacá?");
+                break;
+        }
+    }
+
+    private void AlCambiarAutenticacion(Task<AuthenticationState> task)
+    {
+        _ = InvokeAsync(async () =>
+        {
+            await ActualizarIdentidadAsync();
+            if (mensajes.Count <= 1)
+            {
+                mensajes.Clear();
+                InicializarBienvenida();
+            }
+            StateHasChanged();
+        });
+    }
+
+    private void AlCambiarEstadoGuia() => _ = InvokeAsync(StateHasChanged);
+
+    private void AlRecibirAvisoGuia(AvisoGuiaEventArgs aviso)
+    {
+        _ = InvokeAsync(async () =>
+        {
+            var sugs = aviso.IdMunicipio is int idMun && !string.IsNullOrWhiteSpace(aviso.NombreMunicipio)
+                ? new List<DestinoSugeridoChatClient>
+                  {
+                      new() { IdMunicipio = idMun, Nombre = $"Ver lugares de {aviso.NombreMunicipio}", UrlDestino = aviso.UrlDestino ?? $"/municipios/{idMun}#que-ver" }
+                  }
+                : null;
+
+            mensajes.Add(new TurnoChat
+            {
+                Rol = "assistant",
+                Contenido = aviso.Texto,
+                Sugerencias = sugs
+            });
+
+            if (!abierto) mensajesNuevos++;
+            StateHasChanged();
+
+            if (vozActiva)
+            {
+                try { await JS.InvokeVoidAsync("condorVoz.hablar", aviso.Texto); } catch { }
+            }
+        });
+    }
+
+    private void AlternarPanel()
+    {
+        abierto = !abierto;
+        if (abierto) mensajesNuevos = 0;
+    }
+
+    private async Task AlternarVoz()
+    {
+        vozActiva = !vozActiva;
+        GuiaState.VozActiva = vozActiva;
+        if (!vozActiva)
+        {
+            try { await JS.InvokeVoidAsync("condorVoz.detener"); } catch { }
+        }
+    }
+
+    private async Task EscucharVozAsync()
+    {
+        if (escuchando || cargando) return;
+        escuchando = true;
+        _selfRef ??= DotNetObjectReference.Create(this);
+        var inicio = await JS.InvokeAsync<bool>("condorVoz.escuchar", _selfRef, nameof(AlReconocerVoz));
+        if (!inicio) escuchando = false;
+    }
+
+    [JSInvokable]
+    public async Task AlReconocerVoz(string texto)
+    {
+        escuchando = false;
+        if (!string.IsNullOrWhiteSpace(texto))
+        {
+            entrada = texto;
+            await Enviar();
+        }
+        StateHasChanged();
+    }
+
+    private Task PreguntarRapido(string texto)
+    {
+        entrada = texto;
+        return Enviar();
+    }
+
+    private void IrAMunicipio(string url)
+    {
+        abierto = false;
+        Nav.NavigateTo(url);
+    }
 
     private async Task Enviar()
     {
@@ -64,8 +327,46 @@
         entrada = "";
         cargando = true;
 
-        var respuesta = await Asistente.EnviarMensajeAsync(textoUsuario, mensajes.SkipLast(1).ToList());
-        mensajes.Add(new TurnoChat { Rol = "assistant", Contenido = respuesta });
-        cargando = false;
+        try
+        {
+            List<string>? busquedas = null;
+            try { busquedas = await JS.InvokeAsync<List<string>>("condorBusquedas.obtener"); } catch { }
+
+            var contexto = new ContextoRutaChatClient
+            {
+                IdItinerario = IdItinerario ?? GuiaState.IdItinerarioActivo,
+                Latitud = GuiaState.UltimaLatitud,
+                Longitud = GuiaState.UltimaLongitud,
+                RumboGrados = GuiaState.UltimoRumbo,
+                NombreMunicipioActual = MunicipioActual ?? GuiaState.MunicipioActual,
+                PaginaActual = Nav.ToBaseRelativePath(Nav.Uri),
+                BusquedasRecientes = busquedas
+            };
+
+            var res = await Asistente.EnviarMensajeDetalladoAsync(textoUsuario, mensajes.SkipLast(1).ToList(), contexto);
+            mensajes.Add(new TurnoChat
+            {
+                Rol = "assistant",
+                Contenido = res.Respuesta,
+                Sugerencias = res.Sugerencias
+            });
+
+            if (vozActiva)
+            {
+                try { await JS.InvokeVoidAsync("condorVoz.hablar", res.Respuesta); } catch { }
+            }
+        }
+        finally
+        {
+            cargando = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        GuiaState.AvisoRecibido -= AlRecibirAvisoGuia;
+        GuiaState.EstadoCambiado -= AlCambiarEstadoGuia;
+        AuthStateProvider.AuthenticationStateChanged -= AlCambiarAutenticacion;
+        _selfRef?.Dispose();
     }
 }

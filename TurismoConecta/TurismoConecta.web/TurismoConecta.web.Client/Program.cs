@@ -41,6 +41,9 @@ RegistrarApi<AlertaApiService>();
 RegistrarApi<VisibilidadApiService>();
 RegistrarApi<VerificacionCorreoApiService>();
 
+// Cóndor Guía: recuerda en qué municipio / itinerario está el usuario para dar contexto al chat
+builder.Services.AddScoped<CondorGuiaStateService>();
+
 // Itinerarios en vivo: una conexión por página (cada página la cierra al salir)
 builder.Services.AddTransient<ItinerarioEnVivoService>();
 

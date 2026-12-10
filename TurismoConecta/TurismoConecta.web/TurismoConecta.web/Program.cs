@@ -20,6 +20,8 @@ void RegistrarApi<TServicio>() where TServicio : class =>
 RegistrarApi<MunicipioApiService>();
 RegistrarApi<NegocioApiService>();
 RegistrarApi<UsuarioApiService>();
+RegistrarApi<AsistenteApiService>();
+builder.Services.AddScoped<CondorGuiaStateService>();
 
 
 // Add services to the container.
