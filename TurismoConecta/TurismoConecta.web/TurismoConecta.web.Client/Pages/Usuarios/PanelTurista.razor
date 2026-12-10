@@ -1,0 +1,312 @@
+@page "/panel"
+@layout EmptyLayout
+@rendermode @(new InteractiveWebAssemblyRenderMode(prerender: false))
+@using TurismoConecta.web.Client.Services
+@using TurismoConecta.web.Client.Models
+@using TurismoConecta.web.Client.Pages.Inicio
+@inject ItinerarioApiService ItinerarioService
+@inject AsistenteApiService AsistenteService
+@inject CondorGuiaStateService GuiaState
+@inject ApiConfig Api
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+<PageTitle>Mi Panel de Viajero | TurismoConecta</PageTitle>
+
+<HeadContent>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
+    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet" />
+</HeadContent>
+
+<AuthorizeView>
+    <Authorized Context="auth">
+        <div class="pt-page">
+            <header class="pt-topbar">
+                <div class="pt-topbar-inner">
+                    <a href="/" class="pt-brand">
+                        <img src="images/turismo-conecta-logo.png" alt="TurismoConecta" />
+                        <span>TurismoConecta</span>
+                    </a>
+
+                    <nav class="pt-nav">
+                        <a href="/panel" class="activo"><i class="ph ph-compass"></i> Mi Panel</a>
+                        <a href="/itinerarios"><i class="ph ph-path"></i> Mis Itinerarios</a>
+                        <a href="/itinerarios/crear"><i class="ph ph-plus-circle"></i> Planear Ruta</a>
+                        <a href="/municipios"><i class="ph ph-map-trifold"></i> Explorar Pueblos</a>
+                        <a href="/perfil"><i class="ph ph-user-circle"></i> Perfil y Favoritos</a>
+                    </nav>
+
+                    <div class="pt-actions">
+                        <CampanaNotificaciones />
+                        <span class="pt-user">@(auth.User.Identity?.Name ?? "Viajero")</span>
+                        <button type="button" class="pt-logout" @onclick="CerrarSesion">
+                            <i class="ph ph-sign-out"></i> Salir
+                        </button>
+                    </div>
+                </div>
+            </header>
+
+            <section class="pt-hero">
+                <div class="pt-hero-inner">
+                    <div>
+                        <span class="pt-eyebrow">Panel del Viajero · Boyacá</span>
+                        <h1>Tu ruta inteligente y asistente personal</h1>
+                        <p>Visualiza tus itinerarios en el mapa, activa el GPS en vivo para recibir indicaciones de pueblos a mano derecha e izquierda y descubre recomendaciones pensadas para ti.</p>
+                    </div>
+                    <div class="pt-hero-btns">
+                        <button type="button" class="pt-btn-pri" @onclick='() => Nav.NavigateTo("/itinerarios/crear")'>
+                            <i class="ph ph-plus"></i> Nuevo Itinerario
+                        </button>
+                        <button type="button" class="pt-btn-sec" @onclick='() => Nav.NavigateTo("/municipios")'>
+                            <i class="ph ph-binoculars"></i> Ver Municipios
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <main class="pt-main">
+                <!-- 1. VER ITINERARIOS Y RUTAS CON MAPA Y GPS EN VIVO -->
+                <section class="pt-card">
+                    <div class="pt-card-header">
+                        <div>
+                            <span class="pt-step">01 · Itinerarios y Rutas en Mapa</span>
+                            <h2>Tu ruta activa y guía GPS</h2>
+                        </div>
+                        <a href="/itinerarios" class="pt-link">Ver todos mis itinerarios →</a>
+                    </div>
+
+                    @if (cargandoItinerarios)
+                    {
+                        <p class="pt-estado">Cargando tus itinerarios y rutas...</p>
+                    }
+                    else if (itinerarios.Count == 0)
+                    {
+                        <div class="pt-vacio">
+                            <p>Aún no has creado un itinerario. Selecciona 2 o más pueblos para generar la mejor ruta por carretera y activar tu guía GPS.</p>
+                            <button type="button" class="pt-btn-pri" @onclick='() => Nav.NavigateTo("/itinerarios/crear")'>
+                                Crear mi primer itinerario →
+                            </button>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="pt-selector-iti">
+                            <label for="selIti">Selecciona el itinerario para navegar:</label>
+                            <div class="pt-iti-pills">
+                                @foreach (var it in itinerarios)
+                                {
+                                    <button type="button"
+                                            class="pt-iti-pill @(itinerarioActivo?.IdItinerario == it.IdItinerario ? "activo" : "")"
+                                            @onclick="() => SeleccionarItinerarioAsync(it.IdItinerario)">
+                                        <i class="ph ph-map-pin-line"></i>
+                                        @it.Nombre (@it.CantidadParadas)
+                                    </button>
+                                }
+                            </div>
+                        </div>
+
+                        @if (itinerarioActivo is not null)
+                        {
+                            <div class="pt-ruta-info">
+                                <div>
+                                    <strong>@itinerarioActivo.Nombre</strong>
+                                    <span>
+                                        @itinerarioActivo.Paradas.Count parada@(itinerarioActivo.Paradas.Count != 1 ? "s" : "")
+                                        · @string.Join(" → ", itinerarioActivo.Paradas.Select(p => p.NombreMunicipio))
+                                    </span>
+                                </div>
+                                <a href="/itinerarios/@itinerarioActivo.IdItinerario" class="pt-btn-mini">
+                                    Abrir detalle completo ↗
+                                </a>
+                            </div>
+
+                            <MapaViaje Paradas="paradasMapa" IdItinerario="itinerarioActivo.IdItinerario" />
+                        }
+                    }
+                </section>
+
+                <!-- 2. RECOMENDACIONES CON IA + BÚSQUEDAS ANTERIORES -->
+                <section class="pt-card">
+                    <div class="pt-card-header">
+                        <div>
+                            <span class="pt-step">02 · Recomendaciones IA + Tus Búsquedas</span>
+                            <h2>Destinos sugeridos para ti</h2>
+                        </div>
+                        <button type="button" class="pt-link-btn" @onclick="CargarRecomendacionesIaAsync" disabled="@cargandoIa">
+                            <i class="ph ph-arrows-clockwise"></i> Actualizar sugerencias
+                        </button>
+                    </div>
+
+                    @if (cargandoIa)
+                    {
+                        <p class="pt-estado">Analizando tus gustos, favoritos y búsquedas recientes...</p>
+                    }
+                    else if (recoIa is not null)
+                    {
+                        <div class="pt-ia-consejo">
+                            <i class="ph-fill ph-sparkle"></i>
+                            <div>
+                                <strong>Consejo Cóndor IA (@recoIa.Proveedor):</strong>
+                                <p>@recoIa.ConsejoGeneralIa</p>
+                            </div>
+                        </div>
+
+                        @if (busquedasRecientes.Count > 0)
+                        {
+                            <p class="pt-busquedas-tag">
+                                Búsquedas recientes consideradas: @string.Join(", ", busquedasRecientes.Take(5))
+                            </p>
+                        }
+
+                        <div class="pt-reco-grid">
+                            @foreach (var r in recoIa.Recomendaciones)
+                            {
+                                <article class="pt-reco-item">
+                                    <img src="@Api.ImagenMunicipio(r.Nombre, r.ImagenUrl)"
+                                         alt="@r.Nombre"
+                                         onerror="this.onerror=null; this.src='@ApiConfig.ImagenPorDefecto';" />
+                                    <div class="pt-reco-body">
+                                        <h3>@r.Nombre</h3>
+                                        <p class="pt-reco-razon">@r.RazonIa</p>
+                                        @if (r.SitiosTop.Count > 0)
+                                        {
+                                            <p class="pt-reco-sitios"><i class="ph ph-binoculars"></i> @string.Join(" · ", r.SitiosTop)</p>
+                                        }
+                                        <div class="pt-reco-links">
+                                            <a href="/municipios/@r.IdMunicipio#que-ver">Ver lugares →</a>
+                                            <a href="/itinerarios/crear?municipios=@r.IdMunicipio">+ Añadir a ruta</a>
+                                        </div>
+                                    </div>
+                                </article>
+                            }
+                        </div>
+                    }
+                </section>
+            </main>
+        </div>
+    </Authorized>
+    <NotAuthorized>
+        <div class="pt-noauth">
+            <h2>Inicia sesión para acceder a tu Panel de Viajero</h2>
+            <p>Aquí podrás ver tus itinerarios, rutas en vivo con GPS, recomendaciones inteligentes y al Cóndor Guía.</p>
+            <a href="/login?returnUrl=/panel" class="pt-btn-pri">Iniciar Sesión</a>
+        </div>
+    </NotAuthorized>
+</AuthorizeView>
+
+<style>
+    .pt-page { min-height: 100vh; background: #FBF9F5; font-family: 'Montserrat', sans-serif; color: #1E2B25; }
+    .pt-topbar { background: #213B31; color: #F7F1E3; padding: 0.85rem 1.5rem; position: sticky; top: 0; z-index: 40; }
+    .pt-topbar-inner { max-width: 1240px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+    .pt-brand { display: inline-flex; align-items: center; gap: 0.6rem; color: #F7F1E3; text-decoration: none; font-family: 'Cormorant Garamond', serif; font-size: 1.4rem; font-weight: 700; }
+    .pt-brand img { width: 38px; height: 38px; border-radius: 50%; border: 2px solid #E0A94D; object-fit: cover; }
+    .pt-nav { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+    .pt-nav a { color: #E8E1CF; text-decoration: none; font-size: 0.82rem; font-weight: 600; padding: 0.45rem 0.75rem; border-radius: 8px; display: inline-flex; align-items: center; gap: 5px; }
+    .pt-nav a.activo, .pt-nav a:hover { background: rgba(224,169,77,.18); color: #E0A94D; }
+    .pt-actions { display: flex; align-items: center; gap: 0.75rem; }
+    .pt-user { font-size: 0.82rem; font-weight: 600; color: #E0A94D; }
+    .pt-logout { background: transparent; border: 1px solid rgba(255,255,255,.3); color: #F7F1E3; padding: 0.38rem 0.75rem; border-radius: 8px; cursor: pointer; font-size: 0.8rem; display: inline-flex; align-items: center; gap: 4px; }
+
+    .pt-hero { background: linear-gradient(135deg, #213B31 0%, #172B23 100%); color: #F7F1E3; padding: 2.2rem 1.5rem; }
+    .pt-hero-inner { max-width: 1240px; margin: 0 auto; display: flex; justify-content: space-between; align-items: center; gap: 1.5rem; flex-wrap: wrap; }
+    .pt-eyebrow { font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: #E0A94D; }
+    .pt-hero h1 { font-family: 'Cormorant Garamond', serif; font-size: 2.3rem; margin: 0.25rem 0 0.5rem; }
+    .pt-hero p { max-width: 660px; color: #DCE3DE; font-size: 0.92rem; margin: 0; }
+    .pt-hero-btns { display: flex; gap: 0.75rem; flex-wrap: wrap; }
+
+    .pt-btn-pri { background: #E0A94D; color: #16301C; border: none; border-radius: 10px; padding: 0.7rem 1.2rem; font-weight: 700; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; font-size: 0.86rem; }
+    .pt-btn-sec { background: transparent; color: #F7F1E3; border: 1px solid rgba(247,241,227,.45); border-radius: 10px; padding: 0.7rem 1.2rem; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-size: 0.86rem; }
+
+    .pt-main { max-width: 1240px; margin: 2rem auto; padding: 0 1.25rem 4rem; display: flex; flex-direction: column; gap: 1.8rem; }
+    .pt-card { background: #fff; border: 1px solid #E4DEC8; border-radius: 18px; padding: 1.6rem; box-shadow: 0 10px 26px rgba(33,59,49,.06); }
+    .pt-card-header { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.2rem; }
+    .pt-step { font-size: 0.74rem; font-weight: 700; text-transform: uppercase; color: #9E5B3D; letter-spacing: 0.8px; }
+    .pt-card h2 { font-family: 'Cormorant Garamond', serif; font-size: 1.8rem; margin: 0.15rem 0 0; color: #213B31; }
+    .pt-link, .pt-link-btn { color: #213B31; font-weight: 700; font-size: 0.84rem; text-decoration: none; background: none; border: none; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+
+    .pt-selector-iti { margin-bottom: 1rem; }
+    .pt-selector-iti label { display: block; font-size: 0.84rem; font-weight: 600; margin-bottom: 0.5rem; color: #5A6961; }
+    .pt-iti-pills { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+    .pt-iti-pill { border: 1px solid #D8D2BE; background: #FBF9F5; color: #213B31; border-radius: 999px; padding: 0.45rem 0.9rem; font-size: 0.82rem; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+    .pt-iti-pill.activo { background: #213B31; color: #E0A94D; border-color: #213B31; }
+
+    .pt-ruta-info { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; background: #FBF8F1; border: 1px solid #E4DEC8; border-radius: 12px; padding: 0.8rem 1rem; margin-bottom: 1rem; }
+    .pt-ruta-info strong { display: block; color: #213B31; }
+    .pt-ruta-info span { font-size: 0.82rem; color: #5A6961; }
+    .pt-btn-mini { background: #213B31; color: #E0A94D; padding: 0.45rem 0.85rem; border-radius: 8px; text-decoration: none; font-size: 0.8rem; font-weight: 700; }
+
+    .pt-ia-consejo { display: flex; gap: 0.85rem; align-items: flex-start; background: #F6F1E2; border-left: 4px solid #D9A441; border-radius: 12px; padding: 1rem 1.15rem; margin-bottom: 1rem; }
+    .pt-ia-consejo i { font-size: 1.35rem; color: #9E5B3D; margin-top: 2px; }
+    .pt-ia-consejo p { margin: 0.25rem 0 0; font-size: 0.9rem; line-height: 1.45; }
+    .pt-busquedas-tag { font-size: 0.78rem; color: #5A6961; margin-bottom: 1rem; }
+
+    .pt-reco-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; }
+    .pt-reco-item { border: 1px solid #E4DEC8; border-radius: 14px; overflow: hidden; background: #FBF9F5; display: flex; flex-direction: column; }
+    .pt-reco-item img { width: 100%; height: 145px; object-fit: cover; }
+    .pt-reco-body { padding: 0.95rem; display: flex; flex-direction: column; gap: 0.4rem; flex: 1; }
+    .pt-reco-body h3 { margin: 0; font-size: 1.05rem; color: #213B31; }
+    .pt-reco-razon { margin: 0; font-size: 0.82rem; color: #5A6961; }
+    .pt-reco-sitios { margin: 0; font-size: 0.78rem; color: #9E5B3D; font-weight: 600; }
+    .pt-reco-links { margin-top: auto; padding-top: 0.5rem; display: flex; justify-content: space-between; font-size: 0.8rem; font-weight: 700; }
+    .pt-reco-links a { color: #213B31; text-decoration: none; }
+
+    .pt-vacio, .pt-estado { color: #5A6961; font-size: 0.92rem; }
+    .pt-noauth { min-height: 100vh; display: grid; place-content: center; text-align: center; gap: 0.9rem; padding: 2rem; background: #FBF9F5; }
+</style>
+
+@code {
+    private List<ItinerarioListadoDto> itinerarios = new();
+    private ItinerarioDetalleDto? itinerarioActivo;
+    private List<ParadaMapa> paradasMapa = new();
+    private bool cargandoItinerarios = true;
+
+    private bool cargandoIa = true;
+    private RecomendacionIaResponseClient? recoIa;
+    private List<string> busquedasRecientes = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var lista = await ItinerarioService.ListarAsync();
+        if (lista is not null)
+        {
+            itinerarios = lista;
+            if (itinerarios.Count > 0)
+                await SeleccionarItinerarioAsync(itinerarios[0].IdItinerario);
+        }
+        cargandoItinerarios = false;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        await CargarRecomendacionesIaAsync();
+        StateHasChanged();
+    }
+
+    private async Task SeleccionarItinerarioAsync(int idItinerario)
+    {
+        itinerarioActivo = await ItinerarioService.ObtenerDetalleAsync(idItinerario);
+        paradasMapa = itinerarioActivo is not null ? ParadaMapa.DeItinerario(itinerarioActivo) : new();
+        GuiaState.IdItinerarioActivo = itinerarioActivo?.IdItinerario;
+        GuiaState.MunicipioActual = itinerarioActivo?.Paradas.FirstOrDefault()?.NombreMunicipio;
+    }
+
+    private async Task CargarRecomendacionesIaAsync()
+    {
+        cargandoIa = true;
+        try { busquedasRecientes = await JS.InvokeAsync<List<string>>("condorBusquedas.obtener") ?? new(); }
+        catch { busquedasRecientes = new(); }
+
+        recoIa = await AsistenteService.ObtenerRecomendacionesIaAsync(busquedasRecientes, null, 4);
+        cargandoIa = false;
+    }
+
+    private async Task CerrarSesion()
+    {
+        if (AuthStateProvider is JwtAuthStateProvider jwt)
+            await jwt.CerrarSesionAsync();
+        Nav.NavigateTo("/login", forceLoad: true, replace: true);
+    }
+}

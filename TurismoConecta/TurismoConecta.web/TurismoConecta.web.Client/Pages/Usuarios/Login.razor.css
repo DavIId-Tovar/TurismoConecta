@@ -109,6 +109,8 @@
 .input-container {
     position: relative;
     width: 100%;
+    display: flex;
+    align-items: center;
 }
 
     .input-container i {
@@ -119,11 +121,15 @@
         color: #9ca3af;
         font-size: 1.2rem;
         transition: color 0.3s ease;
+        pointer-events: none;
         z-index: 2;
     }
 
+.input-container ::deep .premium-input,
+::deep .premium-input,
 .premium-input {
     width: 100%;
+    box-sizing: border-box;
     display: block; /* Fuerza a que ocupe todo el ancho */
     padding: 0.85rem 1rem 0.85rem 3rem;
     border: 1.5px solid #e5e7eb;
@@ -136,6 +142,7 @@
     box-shadow: none;
 }
 
+    ::deep .premium-input:focus,
     .premium-input:focus {
         border-color: #1a7a7a;
         background-color: #ffffff;
@@ -318,6 +325,7 @@
 
     /* El input dentro del wrapper hereda los estilos del premium-input
    pero con padding-right para dejar espacio al ícono del ojo */
+    .password-wrapper ::deep .premium-input,
     .password-wrapper .premium-input {
         flex: 1;
         padding-left: 1rem; /* sin ícono de email a la izquierda */

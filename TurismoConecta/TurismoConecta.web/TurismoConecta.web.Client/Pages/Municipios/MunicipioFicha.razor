@@ -9,6 +9,7 @@
 @inject IJSRuntime JS
 @inject ApiConfig Api
 @inject VisibilidadApiService Visibilidad
+@inject CondorGuiaStateService GuiaState
 
 <HeadContent>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -759,6 +760,7 @@
         }
 
         // Muestra la ficha de inmediato; negocios, sitios y categorías llegan después
+        GuiaState.MunicipioActual = ficha.Nombre;
         StateHasChanged();
 
         // Estadísticas: cuenta la vista sin esperar la respuesta (nunca frena la página)

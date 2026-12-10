@@ -10,10 +10,20 @@
 
         @if (datos is not null)
         {
-            <button type="button" class="vis-boton" disabled="@descargando" @onclick="DescargarAsync">
-                <i class="ph @(descargando ? "ph-spinner" : "ph-download-simple")" aria-hidden="true"></i>
-                @(descargando ? "Generando…" : "Descargar CSV (Excel)")
-            </button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="vis-boton" disabled="@descargando" @onclick='() => DescargarFormatoAsync("excel")'>
+                    <i class="ph @(descargando ? "ph-spinner" : "ph-microsoft-excel-logo")" aria-hidden="true"></i>
+                    @(descargando ? "Generando…" : "Excel (.xlsx)")
+                </button>
+                <button type="button" class="vis-boton" disabled="@descargando" @onclick='() => DescargarFormatoAsync("word")'>
+                    <i class="ph @(descargando ? "ph-spinner" : "ph-microsoft-word-logo")" aria-hidden="true"></i>
+                    @(descargando ? "Generando…" : "Word (.docx)")
+                </button>
+                <button type="button" class="vis-boton" disabled="@descargando" @onclick='() => DescargarFormatoAsync("csv")'>
+                    <i class="ph @(descargando ? "ph-spinner" : "ph-download-simple")" aria-hidden="true"></i>
+                    CSV
+                </button>
+            </div>
         }
     </div>
 
@@ -167,11 +177,16 @@
         datos = resultado;
     }
 
-    private async Task DescargarAsync()
+    private async Task DescargarFormatoAsync(string formato)
     {
         if (datos is null) return;
         descargando = true;
-        errorDescarga = await Visibilidad.DescargarCsvAsync(datos.IdMunicipio, dias);
+        errorDescarga = formato switch
+        {
+            "excel" => await Visibilidad.DescargarExcelMunicipalAsync(datos.IdMunicipio, dias),
+            "word" => await Visibilidad.DescargarWordMunicipalAsync(datos.IdMunicipio, dias),
+            _ => await Visibilidad.DescargarCsvAsync(datos.IdMunicipio, dias)
+        };
         descargando = false;
     }
 

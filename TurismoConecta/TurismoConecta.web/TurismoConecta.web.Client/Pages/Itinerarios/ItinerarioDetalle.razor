@@ -8,6 +8,7 @@
 @inject IJSRuntime JS
 @inject AuthenticationStateProvider AuthStateProvider
 @inject ItinerarioEnVivoService EnVivo
+@inject CondorGuiaStateService GuiaState
 @implements IAsyncDisposable
 
 <HeadContent>
@@ -246,7 +247,7 @@
                             <span class="seccion-subtitulo">Distancias aproximadas por carretera · toca un pin para ver la parada</span>
                         </div>
                     </div>
-                    <MapaViaje Paradas="paradasMapa" Avisos="avisosRuta" />
+                    <MapaViaje Paradas="paradasMapa" Avisos="avisosRuta" IdItinerario="itinerario.IdItinerario" />
                 </div>
             }
 
@@ -529,7 +530,13 @@
     private async Task CargarAsync()
     {
         itinerario = await ApiService.ObtenerDetalleAsync(Id);
-        if (itinerario is not null) paradasMapa = ParadaMapa.DeItinerario(itinerario);
+        if (itinerario is not null)
+        {
+            paradasMapa = ParadaMapa.DeItinerario(itinerario);
+            // Cóndor Guía responde con el contexto de este itinerario
+            GuiaState.IdItinerarioActivo = itinerario.IdItinerario;
+            GuiaState.MunicipioActual = itinerario.Paradas.FirstOrDefault()?.NombreMunicipio;
+        }
 
         if (itinerario?.Paradas != null && itinerario.Paradas.Any())
         {

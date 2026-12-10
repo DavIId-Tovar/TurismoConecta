@@ -95,21 +95,36 @@ namespace TurismoConecta.web.Client.Services
             ObtenerAsync<ResumenGeneralDto>($"api/visibilidad/general?dias={dias}", ct);
 
         /// <summary>Baja el CSV con el token y lo entrega al navegador como descarga.</summary>
-        public async Task<string?> DescargarCsvAsync(int idMunicipio, int dias)
+        public Task<string?> DescargarCsvAsync(int idMunicipio, int dias) =>
+            DescargarArchivoAsync($"api/visibilidad/municipio/{idMunicipio}/csv?dias={dias}", "text/csv;charset=utf-8", $"reporte-municipal-{DateTime.Today:yyyy-MM-dd}.csv");
+
+        public Task<string?> DescargarExcelMunicipalAsync(int idMunicipio, int dias) =>
+            DescargarArchivoAsync($"api/visibilidad/municipio/{idMunicipio}/excel?dias={dias}", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"reporte-municipal-{DateTime.Today:yyyy-MM-dd}.xlsx");
+
+        public Task<string?> DescargarWordMunicipalAsync(int idMunicipio, int dias) =>
+            DescargarArchivoAsync($"api/visibilidad/municipio/{idMunicipio}/word?dias={dias}", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", $"reporte-municipal-{DateTime.Today:yyyy-MM-dd}.docx");
+
+        public Task<string?> DescargarExcelGeneralAsync(int dias) =>
+            DescargarArchivoAsync($"api/visibilidad/general/excel?dias={dias}", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"reporte-boyaca-{DateTime.Today:yyyy-MM-dd}.xlsx");
+
+        public Task<string?> DescargarWordGeneralAsync(int dias) =>
+            DescargarArchivoAsync($"api/visibilidad/general/word?dias={dias}", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", $"reporte-boyaca-{DateTime.Today:yyyy-MM-dd}.docx");
+
+        private async Task<string?> DescargarArchivoAsync(string url, string tipoMime, string nombrePorDefecto)
         {
             try
             {
-                var respuesta = await _http.GetAsync($"api/visibilidad/municipio/{idMunicipio}/csv?dias={dias}");
+                var respuesta = await _http.GetAsync(url);
                 if (!respuesta.IsSuccessStatusCode)
                     return await ErrorApi.LeerMensajeAsync(respuesta, "No se pudo generar el reporte.");
 
                 var bytes = await respuesta.Content.ReadAsByteArrayAsync();
                 var nombre = respuesta.Content.Headers.ContentDisposition?.FileNameStar
                              ?? respuesta.Content.Headers.ContentDisposition?.FileName?.Trim('"')
-                             ?? $"reporte-municipal-{DateTime.Today:yyyy-MM-dd}.csv";
+                             ?? nombrePorDefecto;
 
                 using var flujo = new DotNetStreamReference(new MemoryStream(bytes));
-                await _js.InvokeVoidAsync("archivos.descargar", nombre, "text/csv;charset=utf-8", flujo);
+                await _js.InvokeVoidAsync("archivos.descargar", nombre, tipoMime, flujo);
                 return null;
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)

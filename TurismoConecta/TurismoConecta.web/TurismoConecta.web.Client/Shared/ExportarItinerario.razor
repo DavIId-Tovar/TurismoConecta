@@ -7,14 +7,24 @@
     <div class="exportar-botones">
         <button type="button" class="btn-exportar" @onclick='() => Descargar("pdf")' disabled="@(descargando is not null)">
             <i class="ph ph-file-pdf" aria-hidden="true"></i>
-            <span>@(descargando == "pdf" ? "Generando PDF..." : "Descargar PDF")</span>
+            <span>@(descargando == "pdf" ? "Generando PDF..." : "PDF")</span>
+        </button>
+
+        <button type="button" class="btn-exportar" @onclick='() => Descargar("docx")' disabled="@(descargando is not null)">
+            <i class="ph ph-file-doc" aria-hidden="true"></i>
+            <span>@(descargando == "docx" ? "Generando Word..." : "Word (.docx)")</span>
+        </button>
+
+        <button type="button" class="btn-exportar" @onclick='() => Descargar("xlsx")' disabled="@(descargando is not null)">
+            <i class="ph ph-file-xls" aria-hidden="true"></i>
+            <span>@(descargando == "xlsx" ? "Generando Excel..." : "Excel (.xlsx)")</span>
         </button>
 
         <button type="button" class="btn-exportar" @onclick='() => Descargar("ics")'
                 disabled="@(descargando is not null || !TieneFechas)"
                 title="@(TieneFechas ? "Para Google Calendar, Outlook o el calendario del celular" : "Agrega las fechas del viaje para usar esta opción")">
             <i class="ph ph-calendar-plus" aria-hidden="true"></i>
-            <span>@(descargando == "ics" ? "Preparando..." : "Agregar a mi calendario")</span>
+            <span>@(descargando == "ics" ? "Preparando..." : "Calendario (.ics)")</span>
         </button>
     </div>
 

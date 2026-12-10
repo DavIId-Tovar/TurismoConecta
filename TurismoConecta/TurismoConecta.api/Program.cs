@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.Tokens;
 using Scalar.AspNetCore;
+using System.Threading.RateLimiting;
 using System.Text;
 using System.Threading.Tasks;
 using TurismoConecta.api.Data;
@@ -109,6 +110,31 @@ builder.Services.AddScoped<INotificacionService, NotificacionService>();
 builder.Services.AddScoped<IAlertaService, AlertaService>();
 builder.Services.AddScoped<IVisibilidadService, VisibilidadService>();
 
+// Carga masiva (Excel/CSV) del Administrador General
+builder.Services.AddScoped<ICargaMasivaService, CargaMasivaService>();
+
+// Cóndor Guía (chat con IA): la clave del proveedor va en user-secrets (AsistenteIA:ApiKey), nunca en appsettings
+builder.Services.AddHttpClient<IAsistenteService, AsistenteService>(cliente =>
+{
+    cliente.Timeout = TimeSpan.FromSeconds(25);
+});
+
+// Límite de peticiones del chat: el endpoint es anónimo y cada mensaje puede costar una llamada a la IA
+builder.Services.AddRateLimiter(opciones =>
+{
+    opciones.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    opciones.AddPolicy("asistente", contexto => RateLimitPartition.GetFixedWindowLimiter(
+        // Con sesión cuenta por usuario; sin sesión, por dirección IP
+        contexto.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+            ?? contexto.Connection.RemoteIpAddress?.ToString() ?? "anonimo",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = builder.Configuration.GetValue("AsistenteIA:MensajesPorMinuto", 15),
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0
+        }));
+});
+
 
 
 var origenesPermitidos = builder.Configuration
@@ -149,6 +175,7 @@ app.UseCors("BlazorPolicy");
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 app.MapControllers();
 app.MapHub<NotificacionesHub>("/hubs/notificaciones");
 app.MapHub<ItinerariosHub>("/hubs/itinerarios");

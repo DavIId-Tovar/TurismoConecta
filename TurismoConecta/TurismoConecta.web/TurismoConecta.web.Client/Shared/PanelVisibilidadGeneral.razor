@@ -7,7 +7,24 @@
 <div class="vis-panel">
     <div class="vis-barra-filtros">
         <SelectorPeriodo Dias="dias" DiasChanged="CambiarPeriodo" Deshabilitado="cargando" />
+        @if (datos is not null)
+        {
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="vis-boton" disabled="@descargando" @onclick='() => DescargarGeneralAsync("excel")'>
+                    <i class="ph @(descargando ? "ph-spinner" : "ph-microsoft-excel-logo")" aria-hidden="true"></i>
+                    Excel (.xlsx)
+                </button>
+                <button type="button" class="vis-boton" disabled="@descargando" @onclick='() => DescargarGeneralAsync("word")'>
+                    <i class="ph @(descargando ? "ph-spinner" : "ph-microsoft-word-logo")" aria-hidden="true"></i>
+                    Word (.docx)
+                </button>
+            </div>
+        }
     </div>
+    @if (errorDescarga is not null)
+    {
+        <div class="vis-error"><i class="ph ph-warning-circle" aria-hidden="true"></i> @errorDescarga</div>
+    }
 
     @if (cargando && datos is null)
     {
@@ -103,10 +120,22 @@
 
     private int dias = 30;
     private bool cargando = true;
+    private bool descargando;
     private string? error;
+    private string? errorDescarga;
     private ResumenGeneralDto? datos;
     private int? seleccionado;
     private CancellationTokenSource? cts;
+
+    private async Task DescargarGeneralAsync(string formato)
+    {
+        if (datos is null) return;
+        descargando = true;
+        errorDescarga = formato == "word"
+            ? await Visibilidad.DescargarWordGeneralAsync(dias)
+            : await Visibilidad.DescargarExcelGeneralAsync(dias);
+        descargando = false;
+    }
 
     protected override Task OnInitializedAsync() => CargarAsync();
 

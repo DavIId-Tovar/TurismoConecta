@@ -6,6 +6,8 @@
 @inject NegocioApiService NegocioService
 @inject RecomendacionApiService RecoService
 @inject ApiConfig Api
+@inject AsistenteApiService Asistente
+@inject CondorGuiaStateService GuiaState
 
 <section class="mapa-viaje @(Compacto ? "compacto" : "")" aria-label="Mapa de la ruta">
 
@@ -28,7 +30,7 @@
         <p class="mapa-fuente">
             @if (trazado?.EsCarreteraReal == true)
             {
-                <i class="ph-fill ph-road-horizon" aria-hidden="true"></i> <span>Ruta por carretera real · OpenRouteService</span>
+                <i class="ph-fill ph-road-horizon" aria-hidden="true"></i> <span>Ruta real por carretera</span>
             }
             else
             {
@@ -66,7 +68,40 @@
                 <i class="ph-fill ph-crosshair" aria-hidden="true"></i>
                 @(buscandoUbicacion ? "Buscando…" : "Estoy aquí")
             </button>
+            @if (!Compacto)
+            {
+                <button type="button" class="mapa-btn @(gpsEnVivo ? "mapa-btn-activo" : "mapa-btn-claro")" @onclick="AlternarGpsEnVivoAsync">
+                    <i class="ph-fill @(gpsEnVivo ? "ph-broadcast" : "ph-navigation-arrow")" aria-hidden="true"></i>
+                    @(gpsEnVivo ? "Detener GPS en ruta" : "Activar guía GPS")
+                </button>
+                <button type="button" class="mapa-btn @(simulando ? "mapa-btn-activo" : "mapa-btn-claro")" @onclick="AlternarSimulacionAsync">
+                    <i class="ph-fill ph-play-circle" aria-hidden="true"></i>
+                    @(simulando ? "Detener simulación" : "Simular recorrido")
+                </button>
+            }
         </div>
+
+        @* ===== Cóndor Guía en ruta: municipio más cercano mientras viajas ===== *@
+        @if (guiaActual?.MunicipioPrincipal is MunicipioCercanoGuiaClient mun)
+        {
+            <div class="mapa-guia-card @(guiaActual.AlertaProximidad500m ? "alerta-500m" : "")" role="status">
+                <div class="mapa-guia-cabecera">
+                    <span class="mapa-guia-badge">
+                        <i class="ph-fill ph-compass" aria-hidden="true"></i>
+                        @(guiaActual.AlertaProximidad500m ? "¡Próxima parada muy cerca!" : "Cóndor Guía en ruta")
+                    </span>
+                    <span class="mapa-guia-dist">@FormatearDistancia(mun.DistanciaMetros) · @mun.LadoRelativo</span>
+                </div>
+                <p class="mapa-guia-texto">@mun.MensajeVoz</p>
+                <div class="mapa-guia-pie">
+                    @if (mun.SitiosDestacados.Count > 0)
+                    {
+                        <span class="mapa-guia-sitios">Lugares: @string.Join(", ", mun.SitiosDestacados.Take(3))</span>
+                    }
+                    <a href="@mun.UrlLugares" class="mapa-guia-link">Ver lugares turísticos de @mun.Nombre →</a>
+                </div>
+            </div>
+        }
 
         @if (mensajeUbicacion is not null)
         {
@@ -112,6 +147,9 @@
     /// <summary>Alertas municipales: IdMunicipio → título del aviso (lo llena AvisosRuta). El pin lleva un "!".</summary>
     [Parameter] public IReadOnlyDictionary<int, string>? Avisos { get; set; }
 
+    /// <summary>Itinerario guardado: lo usan la guía GPS y los avisos de proximidad (notificación al llegar).</summary>
+    [Parameter] public int? IdItinerario { get; set; }
+
     private readonly string idMapa = $"mapa-viaje-{Guid.NewGuid():N}";
     private string? firmaDibujada;
     private string? firmaNegocios;
@@ -125,6 +163,16 @@
     private string? mensajeUbicacion;
     private bool ubicacionConError;
     private (double Lat, double Lng)? miUbicacion;
+
+    // Guía GPS en ruta (Cóndor): seguimiento real o simulado; la posición en vivo NO cambia el trazado
+    // (si no, se pediría una ruta nueva cada 4 s): solo mueve el punto azul y consulta la guía
+    private bool gpsEnVivo;
+    private bool simulando;
+    private GuiaEnRutaResponseClient? guiaActual;
+    private int? ultimoMunicipioAnunciado;
+    private readonly HashSet<int> municipiosNotificados500m = new();
+    private DotNetObjectReference<MapaViaje>? _selfRef;
+    private DateTime _ultimaConsultaGuia = DateTime.MinValue;
 
     // Ruta por carretera (OpenRouteService) o estimación; la pide el propio mapa al cambiar las paradas
     private RutaEstimadaDto? trazado;
@@ -149,7 +197,7 @@
         ? ConUbicacion.MinBy(p => DistanciaKm(lat, lng, p.Latitud!.Value, p.Longitud!.Value))
         : ConUbicacion.FirstOrDefault();
 
-    /// <summary>Google Maps arma la ruta completa: última parada como destino, el resto como paradas intermedias (máx. 9).</summary>
+    /// <summary>Google Maps arma la ruta completa (desde tu ubicación si usaste "Estoy aquí"): última parada como destino, el resto como intermedias (máx. 9).</summary>
     private string UrlGoogleMaps
     {
         get
@@ -158,6 +206,8 @@
             if (puntos.Count == 0) return "#";
 
             var url = $"https://www.google.com/maps/dir/?api=1&travelmode=driving&destination={puntos[^1]}";
+            if (miUbicacion is (double uLat, double uLng))
+                url += "&origin=" + string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{uLat:0.######},{uLng:0.######}");
             var intermedias = puntos.Take(puntos.Count - 1).Take(9).ToList();
             return intermedias.Any() ? $"{url}&waypoints={Uri.EscapeDataString(string.Join("|", intermedias))}" : url;
         }
@@ -323,6 +373,9 @@
                 var forma = HayCarreteraReal ? "por carretera" : "aprox.";
                 mensajeUbicacion += $" Hasta {primera.Nombre}, la parada 1: ~{kmIda} km · {Duracion(trazado.MinutosDesdeUbicacion ?? 0)} {forma}.";
             }
+
+            // El Cóndor también te dice qué municipio tienes cerca
+            await ProcesarPosicionGuiaAsync(lat, lng, null);
         }
         catch (JSException)
         {
@@ -334,6 +387,111 @@
             buscandoUbicacion = false;
         }
     }
+
+    private async Task AlternarGpsEnVivoAsync()
+    {
+        var estabaActivo = gpsEnVivo;
+        await DetenerTodoSeguimientoAsync();
+        if (estabaActivo) return;
+
+        try { await JS.InvokeVoidAsync("condorNotif.pedirPermiso"); } catch (JSException) { }
+        _selfRef ??= DotNetObjectReference.Create(this);
+        var ok = await JS.InvokeAsync<bool>("mapaViaje.iniciarSeguimiento", idMapa, _selfRef, nameof(AlActualizarPosicionGps));
+        if (!ok)
+        {
+            ubicacionConError = true;
+            mensajeUbicacion = "Tu navegador no permite seguimiento GPS en vivo.";
+            return;
+        }
+        gpsEnVivo = true;
+        ubicacionConError = false;
+        mensajeUbicacion = "Guía GPS activa: el Cóndor te avisará al acercarte a cada parada.";
+    }
+
+    private async Task AlternarSimulacionAsync()
+    {
+        var estabaActivo = simulando;
+        await DetenerTodoSeguimientoAsync();
+        if (estabaActivo) return;
+
+        try { await JS.InvokeVoidAsync("condorNotif.pedirPermiso"); } catch (JSException) { }
+        _selfRef ??= DotNetObjectReference.Create(this);
+
+        var puntos = ConUbicacion.Select(p => new { lat = p.Latitud!.Value, lng = p.Longitud!.Value }).ToArray();
+        var geometria = HayCarreteraReal && trazado!.Geometria.Count > 1 ? trazado.Geometria : null;
+        var ok = await JS.InvokeAsync<bool>("mapaViaje.iniciarSimulacion", idMapa, puntos, _selfRef, nameof(AlActualizarPosicionGps), geometria);
+        if (ok)
+        {
+            simulando = true;
+            ubicacionConError = false;
+            mensajeUbicacion = "Simulando el recorrido con el Cóndor Guía (un paso cada 4 s)…";
+        }
+    }
+
+    private async Task DetenerTodoSeguimientoAsync()
+    {
+        gpsEnVivo = false;
+        simulando = false;
+        try { await JS.InvokeVoidAsync("mapaViaje.detenerSeguimiento", idMapa); } catch (JSException) { }
+    }
+
+    [JSInvokable]
+    public async Task AlActualizarPosicionGps(double lat, double lng, double? heading)
+    {
+        // Con GPS real llegan muchas posiciones: se consulta la guía como mucho cada 4 s
+        if (!simulando && (DateTime.UtcNow - _ultimaConsultaGuia).TotalSeconds < 4) return;
+        _ultimaConsultaGuia = DateTime.UtcNow;
+
+        await ProcesarPosicionGuiaAsync(lat, lng, heading);
+        await InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public void SimulacionFinalizada()
+    {
+        simulando = false;
+        mensajeUbicacion = "Recorrido simulado finalizado.";
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private async Task ProcesarPosicionGuiaAsync(double lat, double lng, double? heading)
+    {
+        GuiaState.ActualizarUbicacion(lat, lng, heading, IdItinerario);
+
+        var res = await Asistente.ConsultarGuiaRutaAsync(new GuiaEnRutaRequestClient
+        {
+            Latitud = lat,
+            Longitud = lng,
+            RumboGrados = heading,
+            IdItinerario = IdItinerario,
+            IdsMunicipiosRuta = ConUbicacion.Select(p => p.IdMunicipio).Distinct().ToList(),
+            RadioKm = 20.0
+        });
+
+        if (res is null) return;
+        guiaActual = res;
+
+        if (res.MunicipioPrincipal is not MunicipioCercanoGuiaClient mun) return;
+        GuiaState.ActualizarUbicacion(lat, lng, heading, IdItinerario, mun.Nombre);
+
+        if (ultimoMunicipioAnunciado != mun.IdMunicipio)
+        {
+            ultimoMunicipioAnunciado = mun.IdMunicipio;
+            GuiaState.PublicarAvisoGuia(mun.MensajeVoz, mun.IdMunicipio, mun.Nombre, mun.UrlLugares);
+        }
+
+        // A menos de 500 m: notificación del navegador y aviso en la campana (una vez por municipio)
+        if (res.AlertaProximidad500m && municipiosNotificados500m.Add(mun.IdMunicipio))
+        {
+            var titulo = $"Próxima parada: {mun.Nombre}";
+            var cuerpo = $"A {FormatearDistancia(mun.DistanciaMetros)} se encuentra {mun.Nombre}. Haz clic para ver sus lugares turísticos.";
+            try { await JS.InvokeVoidAsync("condorNotif.mostrar", titulo, cuerpo, mun.UrlLugares); } catch (JSException) { }
+            _ = Asistente.NotificarProximidadAsync(mun.IdMunicipio, mun.DistanciaMetros, IdItinerario, enviarCorreoSiAplica: true);
+        }
+    }
+
+    private static string FormatearDistancia(int metros) =>
+        metros >= 1000 ? $"{metros / 1000.0:0.1} km" : $"{Math.Max(10, metros)} m";
 
     /// <summary>Distancia en línea recta (Haversine), en km.</summary>
     private static double DistanciaKm(double lat1, double lng1, double lat2, double lng2)
@@ -354,5 +512,6 @@
     {
         try { await JS.InvokeVoidAsync("mapaViaje.destruir", idMapa); }
         catch (Exception ex) when (ex is JSException or JSDisconnectedException or TaskCanceledException) { }
+        _selfRef?.Dispose();
     }
 }
